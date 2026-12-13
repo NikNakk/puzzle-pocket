@@ -11,9 +11,10 @@ function mix(c,d,t){let a=rgb(c),b=rgb(d);return '#'+a.map((v,i)=>Math.round(v+(
 const colors=['#be7760','#c9b080','#7498ad','#9b86a8','#8aa589','#d4c4af','#bc946b','#8798a0','#af777e'];
 function makeWorld(type,n,seed){
  let r=rng(seed),urban=type==='urban',moon=type==='moon',forest=type==='forest',world={type,n,seed,objects:[],roads:[],surfaces:[],faces:[],positions:[],sky:moon?'#080c16':urban?'#aac9da':'#94b9d4',ground:moon?'#89878a':forest?'#77865a':urban?'#bbb6a6':'#82965d'};
+ const classic=/Puzzle Pocket\/grid\/v1\/2026-12-13\//.test(seed);world.classic=classic;const upland=type==='hills'&&!classic,woodland=forest&&!classic;if(upland){world.ground='#a49c70';world.sky='#99b5c6'}if(woodland){world.ground='#526947';world.sky='#9ab8c5'}
  const peaks=Array.from({length:4},()=>[rnd(r,-1,n+1),rnd(r,-1,n+1),rnd(r,.45,1.5),rnd(r,1.1,2.5)]);
  const craters=[];if(moon)for(let i=0;i<Math.ceil(n*.8);i++){let x=rnd(r,.6,n-.6),z=rnd(r,.6,n-.6),rad=rnd(r,.28,.55);if(craters.every(c=>hyp(x-c.x,z-c.z)>rad+c.rad+.3))craters.push({x,z,rad});}
- const H=(x,z)=>urban?0:peaks.reduce((v,[a,b,h,s])=>v+h*Math.exp(-((x-a)**2+(z-b)**2)/(2*s*s))*(moon?.32:forest?.32:1),.065*Math.sin(x*2+z)*Math.cos(z*1.3)*(moon?.6:1))+craters.reduce((v,c)=>{let d=hyp(x-c.x,z-c.z)/c.rad;return v-.20*Math.exp(-d*d*4)+.12*Math.exp(-((d-.82)**2)*24)},0);world.H=H;
+ const H=(x,z)=>urban?0:peaks.reduce((v,[a,b,h,s])=>v+h*Math.exp(-((x-a)**2+(z-b)**2)/(2*s*s))*(moon?.32:forest?(woodland?.14:.32):upland?1.32:1),.065*Math.sin(x*2+z)*Math.cos(z*1.3)*(moon?.6:1))+craters.reduce((v,c)=>{let d=hyp(x-c.x,z-c.z)/c.rad;return v-.20*Math.exp(-d*d*4)+.12*Math.exp(-((d-.82)**2)*24)},0);world.H=H;
  function road(points,width,kind){world.roads.push({points,width,kind});}
  const xs=[],zs=[];if(urban){
  for(let i=1;i<n;i+=2)xs.push(i+.5+rnd(r,-.12,.12));for(let i=1;i<n;i+=2)zs.push(i+.5+rnd(r,-.12,.12));
@@ -52,12 +53,13 @@ function makeWorld(type,n,seed){
   }
  }else if(forest){
   const clusters=Array.from({length:Math.ceil(n/2)+2},()=>[rnd(r,.6,n-.6),rnd(r,.6,n-.6)]);
-  for(let j=0;j<n*n*8&&world.objects.length<Math.round(n*n*.86);j++){
-   let t=pick(r,['tree','tree','pine','pine','pine','cabin','tower','rock','pond']),p=pick(r,clusters),x=rnd(r,.25,n-.25),z=rnd(r,.25,n-.25);
+  for(let j=0;j<n*n*8&&world.objects.length<Math.round(n*n*(woodland?1.22:.86));j++){
+   let t=pick(r,woodland?['tree','tree','tree','pine','pine','pine','pine','cabin','tower','rock','pond']:['tree','tree','pine','pine','pine','cabin','tower','rock','pond']),p=pick(r,clusters),x=rnd(r,.25,n-.25),z=rnd(r,.25,n-.25);
    if(['tree','pine'].includes(t)&&r()<.8){x=p[0]+rnd(r,-1.4,1.4);z=p[1]+rnd(r,-1.4,1.4)}
-   let e=t==='tree'?{a:.17,b:.17,h:rnd(r,.55,.9),c:pick(r,['#587d42','#8a9a4d','#416c48','#af8b4d'])}:t==='pine'?{a:.15,b:.15,h:rnd(r,.72,1.12),c:pick(r,['#345a46','#4e7562','#627e42'])}:t==='pond'?{a:.34,b:.25,h:.03,c:'#5293a5'}:t==='cabin'?{a:.24,b:.22,h:.43,c:pick(r,['#ae7655','#d1ab78','#8b8d75'])}:t==='tower'?{a:.15,b:.15,h:1.15,c:'#c3aa80'}:{a:.17,b:.15,h:.24,c:'#93978b'};
+   let e=t==='tree'?{a:.17,b:.17,h:rnd(r,woodland?.95:.55,woodland?1.55:.9),c:pick(r,['#587d42','#8a9a4d','#416c48','#af8b4d'])}:t==='pine'?{a:.15,b:.15,h:rnd(r,woodland?1.15:.72,woodland?1.85:1.12),c:pick(r,['#345a46','#4e7562','#627e42'])}:t==='pond'?{a:.34,b:.25,h:.03,c:'#5293a5'}:t==='cabin'?{a:.24,b:.22,h:.43,c:pick(r,['#ae7655','#d1ab78','#8b8d75'])}:t==='tower'?{a:.15,b:.15,h:1.15,c:'#c3aa80'}:{a:.17,b:.15,h:.24,c:'#93978b'};
    put(x,z,t,e);
   }
+ }else if(upland){let count=Math.round(n*n*.58);for(let k=0;k<count*12&&world.objects.length<count;k++){let t=pick(r,['rock','rock','rock','cabin','tower','windmill','windmill','tree']),e=t==='rock'?{a:rnd(r,.20,.32),b:rnd(r,.16,.27),h:rnd(r,.30,.62),c:pick(r,['#898579','#ac9e88','#766f6c','#baa89b'])}:t==='tower'?{a:.18,b:.18,h:rnd(r,1.0,1.45),c:pick(r,['#a99b85','#bdad91','#838d8e'])}:t==='windmill'?{a:.23,b:.23,h:rnd(r,.95,1.25),ang:Math.PI/4+Math.round(r()*3)*Math.PI/2,c:pick(r,['#e0cfb6','#bd9878','#c7c4b4'])}:t==='tree'?{a:.16,b:.16,h:.60,c:'#6a7951'}:{a:.27,b:.23,h:.45,c:pick(r,['#9b775d','#c5ad83','#a69888'])};put(rnd(r,.3,n-.3),rnd(r,.3,n-.3),t,e);}
  }else{let count=Math.round(n*n*.68);for(let k=0;k<count*5&&world.objects.length<count;k++){let t=pick(r,['pine','pine','tree','rock','cabin','tower','windmill']);let e=t==='pine'?{a:.19,b:.19,h:rnd(r,.7,1.15),c:pick(r,['#396b54','#4d7c57'])}:t==='tree'?{a:.23,b:.23,h:rnd(r,.62,.95),c:'#73904c'}:t==='rock'?{a:.19,b:.17,h:rnd(r,.25,.45),c:'#97958a'}:t==='tower'?{a:.18,b:.18,h:rnd(r,1,1.45)}:t==='windmill'?{a:.18,b:.18,h:.95,c:'#e0cfb6'}:{h:.46};put(rnd(r,.3,n-.3),rnd(r,.3,n-.3),t,e)}}
  // Candidate camera dots are exact world positions, independent of map cell geometry.
  for(let z=0;z<n;z++)for(let x=0;x<n;x++){let p=[x+.5,z+.5],q=nearest(p);if(urban){if(q.d>.32)continue;p=q.q;if(Math.floor(p[0])!==x||Math.floor(p[1])!==z)continue;}if(world.objects.some(o=>{if(!urban)return hyp(o.x-p[0],o.z-p[1])<o.radius+.25;let dx=p[0]-o.x,dz=p[1]-o.z,co=Math.cos(o.ang),si=Math.sin(o.ang);return Math.abs(dx*co+dz*si)<o.a+.14&&Math.abs(-dx*si+dz*co)<o.b+.14}))continue;world.positions.push({x,z,px:p[0],pz:p[1]})}
@@ -119,6 +121,20 @@ function geometry(w,r){
    let rim=ring(0,a,b),center=P(0,0,0);center[1]=H(x,z)+.024;
    for(let i=0;i<16;i++){let j=(i+1)%16,q=P(...rim[i]),p=P(...rim[j]);q[1]=H(q[0],q[2])+.025;p[1]=H(p[0],p[2])+.025;add([center,q,p],tint(c,.95+.06*Math.sin(i)),id);}continue;
   }
+  if(t==='windmill'&&!w.classic){
+   // Tapered round masonry tower, dark cap, projecting axle and four full-length lattice-like sails.
+   const base=Math.min(H(x-a,z-b),H(x+a,z-b),H(x-a,z+b),H(x+a,z+b))-.09-y;
+   shell([[base,1.04],[0,1.04],[h*.48,.88],[h*.85,.70]],c);shell([[h*.85,.81],[h*.96,.74],[h*1.06,0]],'#5d5750');
+   let hub=h*.79,plane=-b*1.03,span=h*.54;box(.055,.055,.10,'#6d5a45',hub-.05);
+   face([[-.045,0,hub-.045],[.045,0,hub-.045],[.045,plane-.03,hub-.045],[-.045,plane-.03,hub-.045]],'#675947');
+   face([[-.05,plane-.035,hub-.05],[.05,plane-.035,hub-.05],[.05,plane-.035,hub+.05],[-.05,plane-.035,hub+.05]],'#554a3b');
+   for(let k=0;k<4;k++){let q=k*Math.PI/2+.62,du=Math.cos(q),dy=Math.sin(q),v=(rad,side,dep=0)=>[du*rad-dy*side,plane-.04+dep,hub+dy*rad+du*side];
+    let a0=v(.045,-.025),a1=v(span,-.025),a2=v(span,.025),a3=v(.045,.025);face([a0,a1,a2,a3],'#625345');face([a0,a1,v(span,-.025,.035),v(.045,-.025,.035)],'#b9ac96');
+    let lo=span*.27,hi=span*.98,width=span*.20;face([v(lo,.025),v(hi,.025),v(hi,width),v(lo,width*.82)],'#eee4cb');face([v(hi,.025),v(hi,width),v(hi,width,.035),v(hi,.025,.035)],'#b5a58e');
+    for(let j=1;j<=4;j++){let d=lo+(hi-lo)*j/5;face([v(d,.025,-.002),v(d+.009,.025,-.002),v(d+.009,width,-.002),v(d,width,-.002)],'#9b8c74');}
+   }
+   face([[-.05,-b*1.02,0],[.05,-b*1.02,0],[.05,-b*1.02,.21],[-.05,-b*1.02,.21]],'#51483c');continue;
+  }
   if(t==='habitat'){box(a*.8,b*.8,.12,'#7c858f');shell([[.1,1],[.22,.94],[.34,.72],[h,.0]],c);box(.085,.08,.16,'#8b9cac',.02);continue}
   if(t==='solar'){box(.035,.035,h*.65,'#a8a6a2');face([[-a,-b,h*.65],[a,-b,h*.65],[a,b,h],[-a,b,h]],c);for(let i=1;i<5;i++){let u=-a+2*a*i/5;face([[u,-b,h*.65+.003],[u+.008,-b,h*.65+.003],[u+.008,b,h+.003],[u,b,h+.003]],'#a5bbd7')}continue}
   if(t==='antenna'){box(.10,.10,.10,'#9b9da4');box(.023,.023,h,c);shell([[h*.70,0],[h*.76,.85],[h*.81,1],[h*.85,.35]],c);cone(.035,h,.12,'#d8bc82',6);continue}
@@ -162,7 +178,7 @@ function pictorialLegend(w){
  else item('Contours',ctx=>{ctx.fillStyle=w.type==='moon'?'#aaa5a9':'#96a974';ctx.fillRect(3,2,38,28);ctx.strokeStyle='#586c4c';for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(22,16,5+i*6,3+i*4,-.3,0,Math.PI*2);ctx.stroke()}});
  item('Viewpoint',ctx=>{ctx.beginPath();ctx.arc(22,16,5,0,Math.PI*2);ctx.fillStyle='#fffbea';ctx.fill();ctx.strokeStyle='#233e33';ctx.stroke()});
 }
-function drawMap(){if(!world)return;let w=world,n=w.n,s=L/n;const P=(x,z)=>[PAD+x*s,PAD+z*s];mc.fillStyle='#1d3029';mc.fillRect(0,0,520,520);mc.save();mc.beginPath();mc.rect(PAD,PAD,L,L);mc.clip();let maxH=Math.max(...Array.from({length:30},(_,i)=>Array.from({length:30},(_,j)=>w.H(i*n/30,j*n/30))).flat());if(w.type==='urban'){mc.fillStyle=w.ground;mc.fillRect(PAD,PAD,L,L);for(let a of w.surfaces){mc.fillStyle=a.c;mc.fillRect(...P(a.x0,a.z0),(a.x1-a.x0)*s,(a.z1-a.z0)*s)}}else for(let z=0;z<n;z+=.12)for(let x=0;x<n;x+=.12){let h=w.H(x,z),sl=w.H(x+.1,z+.1)-h;mc.fillStyle=w.type==='urban'?'#a3af88':tint(w.type==='moon'?'#aaa5a9':w.type==='forest'?'#8d9b67':'#96a974',clamp(.78+h/(maxH||1)*.30+sl*1.5,.68,1.2));mc.fillRect(...P(x,z),s*.135,s*.135);}
+function drawMap(){if(!world)return;let w=world,n=w.n,s=L/n;const P=(x,z)=>[PAD+x*s,PAD+z*s];mc.fillStyle='#1d3029';mc.fillRect(0,0,520,520);mc.save();mc.beginPath();mc.rect(PAD,PAD,L,L);mc.clip();let maxH=Math.max(...Array.from({length:30},(_,i)=>Array.from({length:30},(_,j)=>w.H(i*n/30,j*n/30))).flat());if(w.type==='urban'){mc.fillStyle=w.ground;mc.fillRect(PAD,PAD,L,L);for(let a of w.surfaces){mc.fillStyle=a.c;mc.fillRect(...P(a.x0,a.z0),(a.x1-a.x0)*s,(a.z1-a.z0)*s)}}else for(let z=0;z<n;z+=.12)for(let x=0;x<n;x+=.12){let h=w.H(x,z),sl=w.H(x+.1,z+.1)-h;mc.fillStyle=w.type==='urban'?'#a3af88':tint(w.type==='moon'?'#aaa5a9':w.type==='forest'?(w.classic?'#8d9b67':'#60784e'):w.classic?'#96a974':'#b4a779',clamp(.78+h/(maxH||1)*.30+sl*1.5,.68,1.2));mc.fillRect(...P(x,z),s*.135,s*.135);}
  if(w.type!=='urban'){mc.strokeStyle='#586c4c85';mc.lineWidth=.8;mc.beginPath();for(let z=0;z<n;z+=.10)for(let x=0;x<n;x+=.10){let q=[[x,z],[x+.1,z],[x+.1,z+.1],[x,z+.1]],h=q.map(p=>w.H(...p)),lo=Math.min(...h),hi=Math.max(...h);for(let v=Math.ceil(lo/.2)*.2;v<hi;v+=.2){let p=[];for(let i=0;i<4;i++){let j=(i+1)%4;if((h[i]<v)!==(h[j]<v)){let t=(v-h[i])/(h[j]-h[i]);p.push([q[i][0]+(q[j][0]-q[i][0])*t,q[i][1]+(q[j][1]-q[i][1])*t])}}if(p.length>=2){mc.moveTo(...P(...p[0]));mc.lineTo(...P(...p[1]))}if(p.length===4){mc.moveTo(...P(...p[2]));mc.lineTo(...P(...p[3]))}}}mc.stroke()}
  function road(rd,width,col){mc.beginPath();rd.points.forEach((p,i)=>i?mc.lineTo(...P(...p)):mc.moveTo(...P(...p)));mc.lineWidth=width*s;mc.strokeStyle=col;mc.lineJoin='round';mc.lineCap='round';mc.stroke()}
  for(let rd of w.roads){if(w.type==='urban')road(rd,rd.width+.16,'#ddd5be');road(rd,rd.width,w.type==='urban'?'#626e71':w.type==='moon'?'#aaa4a2':'#cfb991')}
