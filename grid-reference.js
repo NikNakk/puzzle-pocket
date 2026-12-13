@@ -193,19 +193,26 @@ function refresh(){ $('pips').innerHTML=[0,1,2].map(i=>'<span class="pip '+(i<st
 const styleKey='puzzle-pocket-grid-view-mode';
 let viewStyle='classic';
 try{let saved=localStorage.getItem(styleKey);if(['classic','realistic','auto'].includes(saved))viewStyle=saved;}catch{}
-let renderFailed=false;
+let renderFailed=false,renderSerial=0;
 function styleButtons(){for(let m of ['classic','realistic','auto']){let b=$(m);b.classList.toggle('active',viewStyle===m);b.setAttribute('aria-pressed',String(viewStyle===m));}}
 function renderScene(){
  if(!world||!target||!active())return;
+ const serial=++renderSerial,w=world,p=target,mode=viewStyle,status=$('render-status');
+ const valid=()=>active()&&serial===renderSerial&&world===w&&target===p&&viewStyle===mode;
  styleButtons();
- const status=$('render-status');
- if(viewStyle!=='classic'&&!renderFailed){
-  try{if(window.GridReferenceRealistic?.render(S,world,target)){status.textContent='Realistic · GPU-rendered';return;}}
-  catch(e){console.warn('Grid Reference: switching to Classic',e);}
-  renderFailed=true;
+ // Show a complete playable view immediately; upgrade in place if Three.js loads.
+ render(S.getContext('2d'),720,420,w,p);
+ if(mode==='classic'){status.textContent='Classic · original view';return;}
+ function fallback(){
+  if(!valid())return;
+  if(!renderFailed){try{if(window.GridReferenceRealistic?.render(S,w,p)){status.textContent='Realistic · built-in WebGL fallback';return;}}catch(e){console.warn('Grid Reference: WebGL fallback unavailable',e)}renderFailed=true;}
+  status.textContent='3D rendering unavailable · using Classic';
  }
- render(S.getContext('2d'),720,420,world,target);
- status.textContent=viewStyle==='classic'?'Classic · original view':'3D rendering unavailable · using Classic';
+ if(!window.GridReferenceThree?.render){fallback();return;}
+ status.textContent='Loading Three.js · Classic view ready';
+ Promise.resolve().then(()=>window.GridReferenceThree.render(S,w,p,valid)).then(ok=>{
+  if(!valid())return;if(ok){status.textContent='Realistic · Three.js';}else fallback();
+ }).catch(()=>fallback());
 }
 for(let m of ['classic','realistic','auto'])$(m).onclick=()=>{viewStyle=m;try{localStorage.setItem(styleKey,m)}catch{}styleButtons();renderScene();};
 styleButtons();
