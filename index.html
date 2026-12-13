@@ -15,6 +15,7 @@
 
 #play-options{margin:0 0 12px}.playModes{display:flex;gap:5px}.playModes button{flex:1;font-weight:750;font-size:13px;padding:8px 4px}.playModes button.active{background:var(--gameaccent);color:#152325;border-color:var(--gameaccent)}.dailyDates{display:flex;align-items:center;gap:6px;margin:8px 0 0}.dailyDates button{min-width:44px;font-size:21px;padding:3px}.dailyDates input{flex:1;min-width:0;max-width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:10px;font:inherit;min-height:42px;text-align:center}.dailyMeta{font-size:12px;color:var(--muted);margin:7px 0 0;line-height:1.4}.dailyShare{width:100%;background:var(--gameaccent);border-color:var(--gameaccent);color:#172525;font-weight:800;margin-top:8px}#daily-share-text{width:100%;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
+.advancedCircuit .tile.shorted{background:#593138;border-color:#ff9696}.circuitNotes,.circuitRating,.circuitShort{font-size:12px;line-height:1.5;margin:6px 0;color:var(--muted)}.circuitRating{font-size:11px}.circuitShort{color:#ffaaa4;font-weight:700}
 </style></head><body><div class="wrap"><header><button class="brand" data-nav="home" aria-label="Puzzle Pocket home"><span class="logo">✳</span><span><b>Puzzle Pocket</b><small>Little games. Big brain.</small></span></button><nav class="headnav" aria-label="Main navigation"><button data-nav="home">Games</button><button data-nav="records">Records</button></nav></header><main id="main"></main><footer class="foot">Made for a five-minute break. No sign-in, adverts or internet connection required. Scores stay in this browser.</footer></div>
 <script>
 'use strict';
@@ -103,7 +104,7 @@ let storage=true,saveData={records:{},seen:{POUCH:2},recent:['POUCH'],levels:{}}
 try{const raw=localStorage.getItem('puzzle-pocket-v1');if(raw){let p=JSON.parse(raw);saveData={...saveData,...p};}}catch(e){storage=false;}
 function save(){try{localStorage.setItem('puzzle-pocket-v1',JSON.stringify(saveData));}catch(e){storage=false;}}
 const games={
- circuit:{name:'Circuit Breaker',type:'Spatial logic',accent:'#86dfba',art:'#183f3b',desc:'Rotate tiles to restore power to a tangled electrical network.',levels:[['Quick','4 × 4',4,150],['Classic','5 × 5',5,270],['Expert','6 × 6',6,295]],default:1,stat:['Powered','Turns'],rules:['Tap any tile to rotate it clockwise.','Connect every tile to the gold generator.','Match every connector: no loose ends or wires off the board.'],tip:'Start at the corners and edges. Those tiles often have only one possible orientation.'},
+ circuit:{name:'Circuit Breaker',type:'Spatial logic',accent:'#86dfba',art:'#183f3b',desc:'Rotate tiles to restore power to a tangled electrical network.',levels:[['Quick','4 × 4',4,150],['Classic','5 × 5',5,270],['Expert','6 × 6',6,295],['Master','Loops + bridges',6,295],['Grandmaster','Dual power',6,295]],default:1,stat:['Powered','Turns'],rules:['Tap any tile to rotate it clockwise.','Connect every wire channel to a generator. No loose ends or wires off the board.','Master adds loops and independent two-channel crossover tiles. Grandmaster adds two generators that must remain isolated, and coloured terminals that need matching power.'],tip:'Start at the corners and edges. Those tiles often have only one possible orientation.'},
  echo:{name:'Echo Heist',type:'Deductive logic',accent:'#8cdcf8',art:'#203b56',desc:'Locate hidden diamonds using overlapping scanner readings.',levels:[['Rookie','4 × 4',4,150],['Agent','6 × 6',6,270],['Master','7 × 7',7,295]],default:1,stat:['Diamonds','Scans matched'],rules:['There is exactly one diamond per row and per column.','Each numbered scanner counts diamonds in its surrounding 3 × 3 area, including its own square.','Use Diamond or Rule out mode to mark any square. Inspect highlights a scanner’s area without changing the board.'],tip:'Start with zero scanners and look for overlap between scanner areas. Diamonds may sit on scanners.'},
  word:{name:'Word Exchange',type:'Vocabulary & logic',accent:'#f2c478',art:'#44324d',desc:'Trade letters between real words until they match their clues.',levels:[['Quick','4 × 1',4,150,1],['Classic','5 × 1',5,210,1],['Expert','6 × 1',6,270,1],['Master','6 × 2',6,295,2],['Grandmaster','6 × 3',6,295,3]],default:4,stat:['Words solved','Swaps / par'],rules:['Every row starts as a real five-letter word with the wrong meaning.','Tap any two letters to exchange them, including within one word.','Match each clue. Green rows are correct but remain editable. Aim for par, the minimum number of swaps.'],tip:'All the letters you need are already on the board. No swap can make the puzzle impossible.'},
  alibi:{name:'Alibi',type:'Detective deduction',accent:'#e6bb87',art:'#3c332d',desc:'Reconstruct a case from verified evidence and unreliable witnesses.',levels:[['Rookie','3 suspects',3,180,1],['Detective','4 suspects',4,270,1],['Master','5 · 2 liars',5,295,2]],default:1,stat:['Assignments','Lies flagged'],rules:['Each suspect has exactly one match in each of the three categories; categories change between cases.','Verified evidence is always true. Exactly the stated number of witness statements are false. Flag the lying witnesses.','Use all six pairwise grids to confirm or exclude matches. Tick used clues and flag the liars. Press Check case when ready. The time is a target, not a deadline.'],tip:'Use verified evidence first. A statement can be false even if it sounds plausible; never assume a witness is truthful until the other clues support it.'}
@@ -115,7 +116,7 @@ function rec(id,l){return saveData.records[id+'-'+l]||{wins:0,best:null,noHints:
 function totalWins(id){return games[id].levels.reduce((n,_,l)=>n+rec(id,l).wins,0);}
 function allWins(){return Object.keys(games).reduce((n,id)=>n+totalWins(id),0);}
 function recordTable(){return '<div class="recordgrid">'+Object.entries(games).map(([id,g])=>'<section class="recordcard"><h3 style="color:'+g.accent+'">'+g.name+' <span style="font-weight:400;color:var(--muted)">· '+totalWins(id)+'</span></h3>'+g.levels.map((l,i)=>{let r=rec(id,i);return '<div class="recordrow"><span>'+l[0]+'</span><b>'+(r.best===null?'—':clock(r.best))+(id==='word'&&r.bestOver!==undefined?' · '+(r.bestOver===0?'par':'+'+r.bestOver):'')+'</b></div>';}).join('')+'</section>').join('')+'</div>';}
-function nav(where){storeDaily();stopClock();current=null;screen=where;document.querySelectorAll('.headnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===where||(where!=='records'&&b.dataset.nav==='home')));if(where==='home'){main.innerHTML='<section class="hero"><div><div class="eyebrow">The five-minute arcade</div><h1>Small puzzles.<br>Big satisfaction.</h1><p>Four games, 14 new daily challenges at midnight. Explore the archive or play unlimited random puzzles.</p></div><div class="total"><b>'+allWins()+'</b>puzzles solved</div></section><div class="cards">'+Object.entries(games).map(([id,g])=>'<button class="gamecard" data-play="'+id+'" style="--cardaccent:'+g.accent+';--art:'+g.art+'"><div class="art">'+art[id]+'</div><div class="cardbody"><div class="eyebrow">'+g.type+'</div><h2>'+g.name+'</h2><p>'+g.desc+'</p><div class="cardbottom"><span>'+g.levels.length+' levels · '+g.levels.filter((_,level)=>dailyData().results[dailyKey({date:dayKey(),id,level})]).length+'/'+g.levels.length+' today</span><span class="play">Play →</span></div></div></button>').join('')+'</div><h2 class="sectiontitle">Your personal bests</h2>'+recordTable();main.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>openGame(b.dataset.play));}else if(where==='records'){main.innerHTML='<section class="hero"><div><div class="eyebrow">Your progress</div><h1>Personal bests</h1><p>'+allWins()+' random puzzles solved across the arcade. Each difficulty has its own record.</p></div></section>'+recordTable()+'<p class="foot">'+Object.keys(dailyData().results).length+' daily challenges solved. Daily results and progress are stored separately.</p><p class="foot">'+Object.keys(saveData.seen).filter(w=>WORDS[w]).length+' of '+Object.keys(WORDS).length+' Word Exchange words encountered. '+(storage?'Records and vocabulary history are stored locally.':'Browser storage is unavailable; records last only until you close this page.')+'</p><button class="smalllink" id="clear-records">Reset all records and word history</button>';$('clear-records').onclick=()=>{if(confirm('Clear all saved records and word history?')){saveData={records:{},seen:{},recent:[],levels:{}};save();nav('records');}};}window.scrollTo(0,0);}
+function nav(where){storeDaily();stopClock();current=null;screen=where;document.querySelectorAll('.headnav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===where||(where!=='records'&&b.dataset.nav==='home')));if(where==='home'){main.innerHTML='<section class="hero"><div><div class="eyebrow">The five-minute arcade</div><h1>Small puzzles.<br>Big satisfaction.</h1><p>Four games, '+Object.values(games).reduce((sum,g)=>sum+g.levels.length,0)+' new daily challenges at midnight. Explore the archive or play unlimited random puzzles.</p></div><div class="total"><b>'+allWins()+'</b>puzzles solved</div></section><div class="cards">'+Object.entries(games).map(([id,g])=>'<button class="gamecard" data-play="'+id+'" style="--cardaccent:'+g.accent+';--art:'+g.art+'"><div class="art">'+art[id]+'</div><div class="cardbody"><div class="eyebrow">'+g.type+'</div><h2>'+g.name+'</h2><p>'+g.desc+'</p><div class="cardbottom"><span>'+g.levels.length+' levels · '+g.levels.filter((_,level)=>dailyData().results[dailyKey({date:dayKey(),id,level})]).length+'/'+g.levels.length+' today</span><span class="play">Play →</span></div></div></button>').join('')+'</div><h2 class="sectiontitle">Your personal bests</h2>'+recordTable();main.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>openGame(b.dataset.play));}else if(where==='records'){main.innerHTML='<section class="hero"><div><div class="eyebrow">Your progress</div><h1>Personal bests</h1><p>'+allWins()+' random puzzles solved across the arcade. Each difficulty has its own record.</p></div></section>'+recordTable()+'<p class="foot">'+Object.keys(dailyData().results).length+' daily challenges solved. Daily results and progress are stored separately.</p><p class="foot">'+Object.keys(saveData.seen).filter(w=>WORDS[w]).length+' of '+Object.keys(WORDS).length+' Word Exchange words encountered. '+(storage?'Records and vocabulary history are stored locally.':'Browser storage is unavailable; records last only until you close this page.')+'</p><button class="smalllink" id="clear-records">Reset all records and word history</button>';$('clear-records').onclick=()=>{if(confirm('Clear all saved records and word history?')){saveData={records:{},seen:{},recent:[],levels:{}};save();nav('records');}};}window.scrollTo(0,0);}
 function stopClock(){if(timer!==null){clearInterval(timer);timer=null;}}
 function elapsed(){return current?.started?Math.floor((Date.now()-current.started)/1000):0;}
 function tick(){if(!current)return;let s=current;if(s.id==='alibi'||s.playMode!=='random'){targetTime(s,elapsed());return;}let left=Math.max(0,s.limit-elapsed());$('time').textContent=clock(left);$('time').classList.toggle('urgent',left<=30);if(s.phase==='playing'&&left===0){s.phase='lost';s.selection=-1;s.marked=[];stopClock();message('Time’s up! Reveal the answer, reset or play again.','loss');render();}}
@@ -131,15 +132,144 @@ function snapshot(){current.history.push({state:current.state.slice(),moves:curr
 function commonRender(pct,a,b){let s=current;$('stat1').textContent=a;$('stat2').textContent=b;$('progress').style.width=pct+'%';$('undo').disabled=s.phase!=='playing'||!s.history.length;$('reset').disabled=s.phase==='ready';$('hint').disabled=s.phase==='won'||s.revealed||(s.hints===0&&s.phase!=='lost');$('hint').textContent=s.phase==='lost'&&!s.revealed?'Reveal':'Hint ('+s.hints+')';}
 function render(){if(current.id==='circuit')renderCircuit();else if(current.id==='echo')renderEcho();else if(current.id==='alibi')renderAlibi();else renderWord();storeDaily();}
 function hint(){let s=current;if(s.phase==='lost'&&!s.revealed){s.state=s.solution.slice();s.revealed=true;message('Solution revealed. Try another puzzle?');render();return;}if(s.hints<=0||!begin())return;if(s.id==='alibi'){hintAlibi(s);return;}if(s.id==='circuit'){let choices=s.state.map((v,i)=>v!==s.solution[i]?i:-1).filter(i=>i>=0);if(!choices.length)return;snapshot();let i=pick(choices);s.state[i]=s.solution[i];s.highlight=i;s.hints--;message('The highlighted tile has been corrected.');checkCircuit();}else if(s.id==='echo'){let choices=s.solution.map((v,i)=>v===1&&s.state[i]!==1?i:-1).filter(i=>i>=0);if(!choices.length){choices=s.state.map((v,i)=>v===1&&s.solution[i]!==1?i:-1).filter(i=>i>=0);if(!choices.length)return;snapshot();let i=pick(choices);s.state[i]=2;s.highlight=i;s.hints--;message('The highlighted square contains no diamond.');checkEcho();return;}snapshot();let i=pick(choices);for(let j=0;j<s.state.length;j++)if(s.state[j]===1&&(Math.floor(i/s.n)===Math.floor(j/s.n)||i%s.n===j%s.n))s.state[j]=0;s.state[i]=1;s.highlight=i;s.hints--;message('A diamond has been located.');checkEcho();}else{let result;try{result=minimum(s.state,s.solution,100000);}catch(e){result=null;}let i=s.state.findIndex((v,j)=>v!==s.solution[j]);if(i<0)return;let j=result?.pair?.[1];if(j===undefined||j<0){j=s.state.findIndex((v,k)=>v===s.solution[i]&&v!==s.solution[k]);}else{i=result.pair[0];}if(j<0)return;s.hints--;s.selection=i;s.marked=[i,j];message(result?'Swap the highlighted letters for an optimal next move.':'Swap the highlighted letters to correct a position.');render();}}
-// Circuit Breaker: random spanning tree, scrambled rotations.
+// Circuit Breaker: legacy tree puzzles and uniquely solved advanced networks.
+function circuitPorts(v){return v>=16?15:v;}
+function circuitGroups(v){return v===16?[3,12]:v===17?[6,9]:[v];}
+function circuitRotate(v){return v>=16?33-v:rot(v);}
+function advancedPower(s,state=s.state){
+ const N=state.length,parents=Array.from({length:N*2},(_,i)=>i),groups=state.map(circuitGroups),find=i=>{while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;};
+ const port=(i,d)=>2*i+groups[i].findIndex(g=>g&(1<<d));
+ let leaks=0;
+ for(let i=0;i<N;i++)for(let d=0;d<4;d++)if(circuitPorts(state[i])&(1<<d)){let j=neighbour(i,d,s.n),op=(d+2)%4;if(j<0||!(circuitPorts(state[j])&(1<<op))){leaks++;continue;}if(d===1||d===2)parents[find(port(i,d))]=find(port(j,op));}
+ const flags=new Uint8Array(2*N);
+ s.sources.forEach((i,k)=>flags[find(2*i)]|=1<<k);
+ const colors=groups.map((g,i)=>g.map((_,k)=>flags[find(2*i+k)]));
+ const terminals=s.terminals.every(t=>colors[t.i][0]===t.color);
+ const powered=colors.filter(c=>c.every(v=>v===1||v===2)).length;
+ return {colors,leaks,terminals,powered,shorted:colors.some(c=>c.includes(3)),solved:!leaks&&terminals&&powered===N};
+}
+function circuitDomains(state,n){
+ return state.map((v,i)=>{
+  let out=[],m=v;do{if([0,1,2,3].every(d=>neighbour(i,d,n)>=0||!(circuitPorts(m)&(1<<d))))out.push(m);m=circuitRotate(m);}while(m!==v);
+  return out;
+ });
+}
+function solveAdvancedCircuit(s,budget=30000){
+ const n=s.n, N=s.solution.length, domains=circuitDomains(s.solution,n);
+ let solutions=[],nodes=0,branches=0,forced=0,exhausted=false;
+ function propagate(ds){
+  let change=true;
+  while(change){change=false;
+   for(let i=0;i<N;i++){
+    if(!ds[i].length)return false;
+    for(let d=0;d<4;d++){let j=neighbour(i,d,n);if(j<0)continue;let op=(d+2)%4,can0=ds[j].some(v=>!(circuitPorts(v)&(1<<op))),can1=ds[j].some(v=>circuitPorts(v)&(1<<op));let old=ds[i],keep=old.filter(v=>circuitPorts(v)&(1<<d)?can1:can0);if(!keep.length)return false;if(keep.length!==old.length){if(keep.length===1)forced++;ds[i]=keep;change=true;}}
+   }
+  }
+  return true;
+ }
+ function visit(ds){
+  if(solutions.length>1||exhausted)return;
+  if(++nodes>budget){exhausted=true;return;}
+  if(!propagate(ds))return;
+  let i=-1;for(let j=0;j<N;j++)if(ds[j].length>1&&(i<0||ds[j].length<ds[i].length))i=j;
+  if(i<0){let state=ds.map(x=>x[0]);if(advancedPower(s,state).solved)solutions.push(state);return;}
+  branches++;for(let v of ds[i]){let copy=ds.slice();copy[i]=[v];visit(copy);if(solutions.length>1||exhausted)return;}
+ }
+ visit(domains);
+ return {count:solutions.length,unique:solutions.length===1&&!exhausted,nodes,branches,forced,exhausted,solution:solutions[0]};
+}
+function advancedCandidate(n,dual){
+ const N=n*n, count=dual?4:3, sources=[Math.floor(n/2)*n+Math.floor(n/2)];
+ if(dual){sources[0]=n+1;sources.push((n-2)*n+n-2);}
+ const inner=shuffle(Array.from({length:N},(_,i)=>i).filter(i=>i%n>0&&i%n<n-1&&Math.floor(i/n)>0&&Math.floor(i/n)<n-1&&!sources.includes(i)));
+ const cross=[];for(let i of inner){if(cross.every(j=>[0,1,2,3].every(d=>neighbour(j,d,n)!==i)))cross.push(i);if(cross.length===count)break;}if(cross.length<count)return null;
+ const state=Array(N).fill(0);cross.forEach(i=>state[i]=16+Math.floor(gameRandom()*2));
+ const groups=state.map(circuitGroups),p=Array.from({length:2*N},(_,i)=>i),flags=new Uint8Array(2*N);
+ const root=i=>{while(p[i]!==i){p[i]=p[p[i]];i=p[i];}return i;};
+ sources.forEach((i,k)=>flags[2*i]=1<<k);
+ function union(a,b){a=root(a);b=root(b);if(a===b)return true;if(flags[a]&&flags[b]&&flags[a]!==flags[b])return false;p[a]=b;flags[b]|=flags[a];return true;}
+ const node=(i,d)=>2*i+(state[i]>=16?groups[i].findIndex(g=>g&(1<<d)):0);
+ const edges=[];for(let i=0;i<N;i++)for(let d of [1,2]){let j=neighbour(i,d,n);if(j>=0)edges.push({i,j,d,a:node(i,d),b:node(j,(d+2)%4),mandatory:state[i]>=16||state[j]>=16});}
+ let used=new Set(),loops=0;
+ function connect(e){let a=root(e.a),b=root(e.b);if(!union(a,b))return false;if(a===b)loops++;used.add(e);if(state[e.i]<16)state[e.i]|=1<<e.d;if(state[e.j]<16)state[e.j]|=1<<((e.d+2)%4);return true;}
+ for(let e of edges.filter(e=>e.mandatory))if(!connect(e))return null;
+ for(let e of shuffle(edges.filter(e=>!e.mandatory)))if(root(e.a)!==root(e.b))connect(e);
+ for(let i=0;i<N;i++){if(!flags[root(2*i)]||state[i]>=16&&!flags[root(2*i+1)]||state[i]===0)return null;}
+ for(let e of shuffle(edges.filter(e=>!used.has(e)))){if(loops>=(dual?3:2))break;if(root(e.a)===root(e.b))connect(e);}
+ if(loops<(dual?3:2))return null;
+ const terminals=[];
+ if(dual){
+  for(let k=0;k<2;k++){
+   const color=1<<k,poss=shuffle(Array.from({length:N},(_,i)=>i).filter(i=>state[i]<16&&!sources.includes(i)&&flags[root(2*i)]===color));
+   if(poss.length<8)return null;
+   // Prefer geographically separated terminal positions, not just adjacent to a generator.
+   poss.sort((a,b)=>{const dist=i=>Math.abs(Math.floor(i/n)-Math.floor(sources[k]/n))+Math.abs(i%n-sources[k]%n);return dist(b)-dist(a);});
+   terminals.push(...poss.slice(0,3).map(i=>({i,color})));
+  }
+ }
+ return {n,sources,terminals,solution:state,loops};
+}
+function newAdvancedCircuit(s){
+ const dual=s.level===4;let best=null,bestScore=-1;
+ // Reject ambiguous boards. Prefer boards requiring deductions beyond edge matching.
+ // A fixed attempt count (not elapsed wall time) keeps the daily generator deterministic.
+ for(let i=0;i<180;i++){
+  const c=advancedCandidate(s.n,dual);if(!c)continue;
+  const proof=solveAdvancedCircuit(c);
+  if(!proof.unique||proof.solution.some((v,j)=>v!==c.solution[j]))continue;
+  const score=proof.branches+Math.log2(proof.nodes);
+  if(score>bestScore){best={...c,proof};bestScore=score;}
+  if(proof.branches>=(dual?10:5)&&proof.nodes>=(dual?21:11))break;
+  if(i>=35&&best)break;
+ }
+ if(!best)throw Error('No unique advanced network found');
+ s.sources=best.sources;s.source=s.sources[0];s.terminals=best.terminals;s.solution=best.solution;s.circuitLoops=best.loops;s.circuitRating={branches:best.proof.branches,nodes:best.proof.nodes};
+ for(let t=0;t<100;t++){
+  s.initial=s.solution.map(m=>{let r=Math.floor(gameRandom()*4);while(r--)m=circuitRotate(m);return m;});
+  if(s.initial.filter((v,i)=>v!==s.solution[i]).length>=20&&!advancedPower(s,s.initial).solved)return;
+ }
+ s.initial=s.solution.map(circuitRotate);
+ if(advancedPower(s,s.initial).solved)throw Error('Scramble failed');
+}
+function advancedCircuitArt(v,colors,source,terminal){
+ const palette=['#8c9daf','#f6d57f','#8cdcf8','#ff9696'], groups=circuitGroups(v);
+ const line=(d,col)=>'<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="6" stroke-linecap="round"/>';
+ let svg='';
+ if(v>=16){
+  // Independent elbow channels: four external ports, no junction. Rotate to change which ports are paired.
+  let paths=v===16?['M32 0V15Q32 32 49 32H64','M32 64V49Q32 32 15 32H0']:['M64 32H49Q32 32 32 49V64','M0 32H15Q32 32 32 15V0'];
+  // Curves are separated by shifting their inside corners toward opposite quadrants.
+  paths=v===16?['M32 0V9Q32 21 43 26L64 32','M32 64V55Q32 43 21 38L0 32']:['M64 32H55Q43 32 38 43L32 64','M0 32H9Q21 32 26 21L32 0'];
+  svg=paths.map((p,i)=>line(p,palette[colors[i]])).join('');
+  svg+='<rect x="28" y="28" width="8" height="8" rx="2" fill="#182631" stroke="#687d8b" stroke-width="1.2" transform="rotate(45 32 32)"/>';
+ }else{
+  const col=palette[colors[0]],path=[0,1,2,3].filter(d=>v&(1<<d)).map(d=>'M32 32L'+ends[d].join(' ')).join(' ');
+  svg=line(path,col);
+  if(source)svg+='<circle cx="32" cy="32" r="12" fill="'+palette[source]+'" stroke="#182631" stroke-width="1.5"/><path d="M34 20L24 34H31L29 44L41 29H33Z" fill="#24323a"/>';
+  else if(terminal)svg+='<circle cx="32" cy="32" r="10" fill="#182631" stroke="'+palette[terminal]+'" stroke-width="3"/><circle cx="32" cy="32" r="4" fill="'+col+'"/>';
+  else svg+='<circle cx="32" cy="32" r="5" fill="'+col+'"/>';
+ }
+ return svg;
+}
+function renderAdvancedCircuit(){
+ const s=current,b=$('board'),p=advancedPower(s),dual=s.sources.length===2,locked=s.phase==='won'||s.phase==='lost';
+ b.className='board circuit advancedCircuit';b.style.gridTemplateColumns='repeat('+s.n+',minmax(0,1fr))';
+ b.innerHTML=s.state.map((v,i)=>{
+  let sourceIndex=s.sources.indexOf(i),source=sourceIndex<0?0:1<<sourceIndex,terminal=s.terminals.find(t=>t.i===i)?.color||0,colors=p.colors[i],label=(source?(source===1?'Gold':'Blue')+' generator, ':terminal?(terminal===1?'Gold':'Blue')+' terminal, ':v>=16?'Independent crossover, ':'')+'row '+(Math.floor(i/s.n)+1)+', column '+(i%s.n+1)+', '+(v>=16?circuitGroups(v).map(g=>directions.map((_,d)=>g&(1<<d)?['up','right','down','left'][d]:null).filter(Boolean).join(' to ')).join('; '):directions.map((_,d)=>v&(1<<d)?['up','right','down','left'][d]:null).filter(Boolean).join(', '));
+  return '<button class="tile'+(colors.every(c=>c===1||c===2)?' on':'')+(colors.includes(3)?' shorted':'')+(i===s.highlight?' hinted':'')+'" data-i="'+i+'" aria-label="'+label+'" '+(locked?'disabled':'')+'><svg viewBox="0 0 64 64" aria-hidden="true">'+advancedCircuitArt(v,colors,source,terminal)+'</svg></button>';
+ }).join('');
+ b.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{if(!begin())return;let i=Number(btn.dataset.i),v=circuitRotate(s.state[i]);if(v===s.state[i])return;snapshot();s.state[i]=v;s.moves++;s.highlight=-1;message('Match all connectors and power every channel.');checkCircuit();});
+ $('extra').innerHTML='<div class="legend"><span><i style="background:#f6d57f"></i>Gold power</span>'+(dual?'<span><i style="background:#8cdcf8"></i>Blue power</span><span><i style="background:#ff9696"></i>Short circuit</span>':'')+'<span><i style="background:#8c9daf"></i>Offline</span></div><p class="circuitNotes">Crossover tiles have two separate elbow wires. Both must be powered. Closed loops are allowed.'+(dual?' Keep the generators isolated; coloured ring terminals need matching power.':'')+'</p><div class="circuitRating">Solver checked · Unique solution · '+s.circuitLoops+' loops · '+(s.circuitRating.branches>=10?'High':'Moderate')+' search complexity</div>'+(p.shorted?'<p class="circuitShort">Generators connected — separate the two networks.</p>':'');
+ commonRender(100*p.powered/s.state.length,p.powered+'/'+s.state.length,s.moves);
+}
 const directions=[[-1,0],[0,1],[1,0],[0,-1]],ends=[[32,0],[64,32],[32,64],[0,32]];
 function neighbour(i,d,n){let r=Math.floor(i/n)+directions[d][0],c=i%n+directions[d][1];return r>=0&&r<n&&c>=0&&c<n?r*n+c:-1;}
 function rot(m){return ((m<<1)&15)|(m>>3);}
-function newCircuit(s){let n=s.n,N=n*n,tree=Array(N).fill(0),parents=Array.from({length:N},(_,i)=>i),edges=[];const find=i=>{while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;};for(let i=0;i<N;i++)for(let d of [1,2]){let j=neighbour(i,d,n);if(j>=0)edges.push([i,j,d]);}for(let [i,j,d] of shuffle(edges)){let a=find(i),b=find(j);if(a===b)continue;parents[a]=b;tree[i]|=1<<d;tree[j]|=1<<((d+2)%4);}s.source=Math.floor(n/2)*n+Math.floor(n/2);s.solution=tree;for(let tries=0;tries<100;tries++){s.initial=tree.map(m=>{let r=Math.floor(gameRandom()*4);while(r--)m=rot(m);return m;});if(s.initial.filter((v,i)=>v!==tree[i]).length>=Math.ceil(N*.6))break;}if(s.initial.every((v,i)=>v===tree[i])){let i=tree.findIndex(m=>rot(m)!==m);s.initial[i]=rot(tree[i]);}}
+function newCircuit(s){if(s.level>=3){newAdvancedCircuit(s);return;}s.sources=null;s.terminals=[];let n=s.n,N=n*n,tree=Array(N).fill(0),parents=Array.from({length:N},(_,i)=>i),edges=[];const find=i=>{while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;};for(let i=0;i<N;i++)for(let d of [1,2]){let j=neighbour(i,d,n);if(j>=0)edges.push([i,j,d]);}for(let [i,j,d] of shuffle(edges)){let a=find(i),b=find(j);if(a===b)continue;parents[a]=b;tree[i]|=1<<d;tree[j]|=1<<((d+2)%4);}s.source=Math.floor(n/2)*n+Math.floor(n/2);s.solution=tree;for(let tries=0;tries<100;tries++){s.initial=tree.map(m=>{let r=Math.floor(gameRandom()*4);while(r--)m=rot(m);return m;});if(s.initial.filter((v,i)=>v!==tree[i]).length>=Math.ceil(N*.6))break;}if(s.initial.every((v,i)=>v===tree[i])){let i=tree.findIndex(m=>rot(m)!==m);s.initial[i]=rot(tree[i]);}}
 function power(s){let seen=Array(s.state.length).fill(false),q=[s.source];seen[s.source]=true;for(let i of q)for(let d=0;d<4;d++)if(s.state[i]&(1<<d)){let j=neighbour(i,d,s.n);if(j>=0&&!seen[j]&&(s.state[j]&(1<<((d+2)%4)))){seen[j]=true;q.push(j);}}return seen;}
-function circuitSolved(s){return power(s).every(Boolean)&&s.state.every((m,i)=>directions.every((_,d)=>{if(!(m&(1<<d)))return true;let j=neighbour(i,d,s.n);return j>=0&&!!(s.state[j]&(1<<((d+2)%4)));}));}
+function circuitSolved(s){if(s.level>=3)return advancedPower(s).solved;return power(s).every(Boolean)&&s.state.every((m,i)=>directions.every((_,d)=>{if(!(m&(1<<d)))return true;let j=neighbour(i,d,s.n);return j>=0&&!!(s.state[j]&(1<<((d+2)%4)));}));}
 function checkCircuit(){if(circuitSolved(current))finish();else render();}
-function renderCircuit(){let s=current,b=$('board'),p=power(s);b.className='board circuit';b.style.gridTemplateColumns='repeat('+s.n+',minmax(0,1fr))';b.innerHTML=s.state.map((m,i)=>{let path='';for(let d=0;d<4;d++)if(m&(1<<d))path+='M32 32L'+ends[d].join(' ')+' ';let centre=i===s.source?'<circle cx="32" cy="32" r="13" fill="#f6d57f"/><path d="M34 20L24 34H31L29 44L41 29H33Z" fill="#4b4224"/>':'<circle cx="32" cy="32" r="6" fill="currentColor"/><circle cx="32" cy="32" r="2.5" fill="#1b2c40"/>';return '<button class="tile'+(p[i]?' on':'')+(i===s.source?' source':'')+(i===s.highlight?' hinted':'')+'" data-i="'+i+'" aria-label="'+(i===s.source?'Generator, ':'')+'row '+(Math.floor(i/s.n)+1)+', column '+(i%s.n+1)+', '+directions.map((_,d)=>m&(1<<d)?['up','right','down','left'][d]:null).filter(Boolean).join(', ')+'" '+(s.phase==='won'||s.phase==='lost'?'disabled':'')+'><svg viewBox="0 0 64 64" aria-hidden="true"><path d="'+path+'" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>'+centre+'</svg></button>';}).join('');b.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{if(!begin())return;let i=Number(btn.dataset.i),v=rot(s.state[i]);if(v===s.state[i])return;snapshot();s.state[i]=v;s.moves++;s.highlight=-1;message('Connect every tile to the generator.');checkCircuit();});$('extra').innerHTML='<div class="legend"><span><i style="background:#f6d57f"></i>Generator</span><span><i style="background:#80e9ba"></i>Powered</span><span><i style="background:#8c9daf"></i>Offline</span></div>';let count=p.filter(Boolean).length;commonRender(100*count/s.state.length,count+'/'+s.state.length,s.moves);}
+function renderCircuit(){if(current.level>=3){renderAdvancedCircuit();return;}let s=current,b=$('board'),p=power(s);b.className='board circuit';b.style.gridTemplateColumns='repeat('+s.n+',minmax(0,1fr))';b.innerHTML=s.state.map((m,i)=>{let path='';for(let d=0;d<4;d++)if(m&(1<<d))path+='M32 32L'+ends[d].join(' ')+' ';let centre=i===s.source?'<circle cx="32" cy="32" r="13" fill="#f6d57f"/><path d="M34 20L24 34H31L29 44L41 29H33Z" fill="#4b4224"/>':'<circle cx="32" cy="32" r="6" fill="currentColor"/><circle cx="32" cy="32" r="2.5" fill="#1b2c40"/>';return '<button class="tile'+(p[i]?' on':'')+(i===s.source?' source':'')+(i===s.highlight?' hinted':'')+'" data-i="'+i+'" aria-label="'+(i===s.source?'Generator, ':'')+'row '+(Math.floor(i/s.n)+1)+', column '+(i%s.n+1)+', '+directions.map((_,d)=>m&(1<<d)?['up','right','down','left'][d]:null).filter(Boolean).join(', ')+'" '+(s.phase==='won'||s.phase==='lost'?'disabled':'')+'><svg viewBox="0 0 64 64" aria-hidden="true"><path d="'+path+'" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>'+centre+'</svg></button>';}).join('');b.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{if(!begin())return;let i=Number(btn.dataset.i),v=rot(s.state[i]);if(v===s.state[i])return;snapshot();s.state[i]=v;s.moves++;s.highlight=-1;message('Connect every tile to the generator.');checkCircuit();});$('extra').innerHTML='<div class="legend"><span><i style="background:#f6d57f"></i>Generator</span><span><i style="background:#80e9ba"></i>Powered</span><span><i style="background:#8c9daf"></i>Offline</span></div>';let count=p.filter(Boolean).length;commonRender(100*count/s.state.length,count+'/'+s.state.length,s.moves);}
 // Echo Heist: choose a permutation and remove clues while preserving uniqueness.
 function permute(n){let all=[];function go(p,mask){if(p.length===n){all.push(p.slice());return;}for(let i=0;i<n;i++)if(!(mask&(1<<i))){p.push(i);go(p,mask|(1<<i));p.pop();}}go([],0);return all;}
 function scan(p,i,n){let r=Math.floor(i/n),c=i%n,k=0;for(let a=Math.max(0,r-1);a<=Math.min(n-1,r+1);a++)if(Math.abs(p[a]-c)<=1)k++;return k;}
