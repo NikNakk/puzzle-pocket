@@ -22,6 +22,7 @@
 .setupScreen,.playScreen{max-width:620px;margin:0 auto}.setupScreen{padding:20px 0 12px}.quietBack{border:0;background:none;padding:5px 0;color:var(--muted);font-weight:700}.setupTitle{margin:12px 0 23px}.setupTitle h1{font-size:clamp(30px,5vw,44px);letter-spacing:-1.4px;margin:5px 0}.setupTitle p{margin:6px 0;color:var(--muted);line-height:1.5;font-size:14px}.setupScreen h2{font-size:15px;margin:20px 0 9px}.setupModes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.setupModes button{text-align:left;padding:13px 10px;min-width:0}.setupModes b,.setupModes small,.setupLevels small{display:block}.setupModes small,.setupLevels small{font-size:11px;color:var(--muted);font-weight:400;margin-top:4px}.setupModes button.active,.setupLevels button.active{border-color:var(--gameaccent);background:#263d3e;box-shadow:inset 0 0 0 1px var(--gameaccent)}.setupDate{color:var(--muted);font-size:12px;margin:10px 0}.setupLevels{display:grid;gap:6px}.setupLevels button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;padding:12px;min-height:54px}.setupLevels button>span{color:var(--muted);font-size:11px;text-align:right}.setupPlay,.setupSecondary{display:block;width:100%;margin-top:14px;padding:13px;font-weight:800}.setupPlay{background:var(--gameaccent);border-color:var(--gameaccent);color:#152325}.setupSecondary{background:transparent;color:var(--muted)}.playScreen{padding:14px 0 10px}.playHeader{display:flex;gap:10px;align-items:center;margin-bottom:14px}.playHeader>div{flex:1;min-width:0}.playHeader h1{font-size:clamp(21px,5vw,30px);margin:0;letter-spacing:-.65px}.playHeader .back{min-width:40px;flex:none}.playHelp{border-radius:50%;width:38px;height:38px;min-height:38px;padding:0;font-weight:800;font-size:18px}.playMeta{display:flex;flex-wrap:wrap;gap:3px 8px;font-size:11px;color:var(--muted);margin-top:3px}.playMeta span+span:before{content:'·';margin-right:8px}.focusedPanel{padding:12px;min-width:0}.focusedPanel .stats{margin-bottom:7px}.focusedPanel .progress{margin-bottom:12px}.focusedPanel .status{min-height:20px}.focusedPanel .actions{margin-top:9px}.focusedPanel #play-details{border-top:1px solid var(--line);margin-top:17px;padding-top:12px}.focusedPanel #play-details h2{font-size:15px;margin:8px 0}.focusedPanel #play-details ol{font-size:13px;line-height:1.5;padding-left:20px}.focusedPanel #completion-actions:empty{display:none}.focusedPanel .circuitRating{display:none}.focusedPanel .circuitNotes{font-size:11px}.focusedPanel .board{max-width:520px}.focusedPanel [hidden]{display:none!important}
 @media(max-width:600px){.setupScreen{padding-top:12px}.setupModes button{padding:10px 7px}.setupModes small{font-size:10px}.setupTitle{margin-bottom:16px}.playScreen{padding-top:9px}.focusedPanel{padding:8px}.playHeader{gap:7px;margin-bottom:9px}.playScreen .stats{gap:4px}.playScreen .stat{padding:5px 3px}.playScreen .stat b{font-size:20px}.playScreen .stat small{font-size:10px}.playScreen .actions button{min-height:40px}.playScreen .legend{gap:6px}.playScreen .circuitNotes{line-height:1.35}.playScreen .status{font-size:12px}}
 
+.nightmareCircuit .tile.linkC{border-color:#a8dec1}
 </style></head><body><div class="wrap"><header><button class="brand" data-nav="home" aria-label="Puzzle Pocket home"><span class="logo">✳</span><span><b>Puzzle Pocket</b><small>Little games. Big brain.</small></span></button><nav class="headnav" aria-label="Main navigation"><button data-nav="home">Games</button><button data-nav="records">Records</button></nav></header><main id="main"></main><footer class="foot">Made for a five-minute break. No sign-in, adverts or internet connection required. Scores stay in this browser.</footer></div>
 <script>
 'use strict';
@@ -104,7 +105,7 @@ let storage=true,saveData={records:{},seen:{POUCH:2},recent:['POUCH'],levels:{}}
 try{const raw=localStorage.getItem('puzzle-pocket-v1');if(raw){let p=JSON.parse(raw);saveData={...saveData,...p};}}catch(e){storage=false;}
 function save(){try{localStorage.setItem('puzzle-pocket-v1',JSON.stringify(saveData));}catch(e){storage=false;}}
 const games={
- circuit:{name:'Circuit Breaker',type:'Spatial logic',accent:'#86dfba',art:'#183f3b',desc:'Rotate tiles to restore power to a tangled electrical network.',levels:[['Quick','4 × 4',4,150],['Classic','5 × 5',5,270],['Expert','6 × 6',6,295],['Master','Loops + bridges',6,295],['Grandmaster','Dual power',6,295],['Nightmare','Diodes + links',6,295]],default:1,stat:['Powered','Turns'],rules:['Tap any tile to rotate it clockwise.','Connect every wire channel to a generator. No loose ends or wires off the board.','Master adds loops and independent two-channel crossover tiles. Grandmaster adds two generators that must remain isolated, and coloured terminals that need matching power.','Nightmare adds one-way diodes, fixed straight bridges and linked tiles that rotate in pairs. Its time is a target, not a deadline.'],tip:'Start at the corners and edges. Those tiles often have only one possible orientation.'},
+ circuit:{name:'Circuit Breaker',type:'Spatial logic',accent:'#86dfba',art:'#183f3b',desc:'Rotate tiles to restore power to a tangled electrical network.',levels:[['Quick','4 × 4',4,150],['Classic','5 × 5',5,270],['Expert','6 × 6',6,295],['Master','Loops + bridges',6,295],['Grandmaster','Dual power',6,295],['Nightmare','Diodes + links',6,295]],default:1,stat:['Powered','Turns'],rules:['Tap any tile to rotate it clockwise.','Connect every wire channel to a generator. No loose ends or wires off the board.','Master adds loops and independent two-channel crossover tiles. Grandmaster adds two generators that must remain isolated, and coloured terminals that need matching power.','Nightmare adds one-way diodes, fixed straight bridges and linked groups. Matching letters link tiles; +/− signs distinguish rotation directions. Its time is a target, not a deadline.'],tip:'Start at the corners and edges. Those tiles often have only one possible orientation.'},
  echo:{name:'Echo Heist',type:'Deductive logic',accent:'#8cdcf8',art:'#203b56',desc:'Locate hidden diamonds using overlapping scanner readings.',levels:[['Rookie','4 × 4',4,150],['Agent','6 × 6',6,270],['Master','7 × 7',7,295]],default:1,stat:['Diamonds','Scans matched'],rules:['There is exactly one diamond per row and per column.','Each numbered scanner counts diamonds in its surrounding 3 × 3 area, including its own square.','Use Diamond or Rule out mode to mark any square. Inspect highlights a scanner’s area without changing the board.'],tip:'Start with zero scanners and look for overlap between scanner areas. Diamonds may sit on scanners.'},
  word:{name:'Word Exchange',type:'Vocabulary & logic',accent:'#f2c478',art:'#44324d',desc:'Trade letters between real words until they match their clues.',levels:[['Quick','4 × 1',4,150,1],['Classic','5 × 1',5,210,1],['Expert','6 × 1',6,270,1],['Master','6 × 2',6,295,2],['Grandmaster','6 × 3',6,295,3]],default:4,stat:['Words solved','Swaps / par'],rules:['Every row starts as a real five-letter word with the wrong meaning.','Tap any two letters to exchange them, including within one word.','Match each clue. Green rows are correct but remain editable. Aim for par, the minimum number of swaps.'],tip:'All the letters you need are already on the board. No swap can make the puzzle impossible.'},
  alibi:{name:'Alibi',type:'Detective deduction',accent:'#e6bb87',art:'#3c332d',desc:'Reconstruct a case from verified evidence and unreliable witnesses.',levels:[['Rookie','3 suspects',3,180,1],['Detective','4 suspects',4,270,1],['Master','5 · 2 liars',5,295,2]],default:1,stat:['Assignments','Lies flagged'],rules:['Each suspect has exactly one match in each of the three categories; categories change between cases.','Verified evidence is always true. Exactly the stated number of witness statements are false. Flag the lying witnesses.','Use all six pairwise grids to confirm or exclude matches. Tick used clues and flag the liars. Press Check case when ready. The time is a target, not a deadline.'],tip:'Use verified evidence first. A statement can be false even if it sounds plausible; never assume a witness is truthful until the other clues support it.'}
@@ -338,7 +339,15 @@ function nightmareBase(n,dual){
 function nightmareGroups(v){if(v===18)return [5,10];if(v>=19){let d=v-19;return [1<<((d+2)%4),1<<d];}return circuitGroups(v);}
 function nightmarePorts(v){return nightmareGroups(v).reduce((a,b)=>a|b,0);}
 function nightmareRotate(v){return v===18?18:v>=19?19+(v-19+1)%4:circuitRotate(v);}
-function nightmareLinksOK(s,state){return s.links.every(({a,b,allowed})=>allowed.some(([x,y])=>state[a]===x&&state[b]===y));}
+function linkMembers(l){return l.members||[l.a,l.b];}
+function linkSigns(l){return l.signs||[1,1];}
+function nightmareSpin(v,d){for(let k=0;k<(d+4)%4;k++)v=nightmareRotate(v);return v;}
+function nightmareGroup(members,signs,state){
+ let allowed=[],v=members.map(i=>state[i]);
+ for(let k=0;k<4;k++){if(!allowed.some(p=>p.every((x,j)=>x===v[j])))allowed.push(v.slice());v=v.map((x,j)=>nightmareSpin(x,signs[j]));}
+ return {members,signs,allowed};
+}
+function nightmareLinksOK(s,state){return s.links.every(l=>l.allowed.some(p=>linkMembers(l).every((i,k)=>state[i]===p[k])));}
 function nightmarePower(s,state=s.state){
  const N=state.length,groups=state.map(nightmareGroups),edges=Array.from({length:2*N},()=>[]),flags=new Uint8Array(2*N);
  let leaks=0;
@@ -357,15 +366,15 @@ function nightmarePower(s,state=s.state){
  return {colors,leaks,powered,shorted,terminals,solved:!leaks&&!shorted&&terminals&&powered===N&&nightmareLinksOK(s,state)};
 }
 function nightmareDomains(state,n){return state.map((v,i)=>{let out=[],m=v;do{if([0,1,2,3].every(d=>neighbour(i,d,n)>=0||!(nightmarePorts(m)&(1<<d))))out.push(m);m=nightmareRotate(m);}while(m!==v);return out;});}
-function solveNightmare(s,budget=60000){
+function solveNightmare(s,budget=60000,differentRouting=false){
  const n=s.n,N=s.solution.length;let count=0,solution=null,nodes=0,branches=0,exhausted=false;
  function propagate(ds){
   let changed=true;while(changed){changed=false;
    for(let i=0;i<N;i++){if(!ds[i].length)return false;for(let d=0;d<4;d++){let j=neighbour(i,d,n);if(j<0)continue;let op=(d+2)%4,can0=ds[j].some(v=>!(nightmarePorts(v)&(1<<op))),can1=ds[j].some(v=>nightmarePorts(v)&(1<<op)),keep=ds[i].filter(v=>nightmarePorts(v)&(1<<d)?can1:can0);if(!keep.length)return false;if(keep.length<ds[i].length){ds[i]=keep;changed=true;}}}
-   for(let {a,b,allowed} of s.links){let viable=allowed.filter(([x,y])=>ds[a].includes(x)&&ds[b].includes(y));if(!viable.length)return false;for(let [i,k] of [[a,0],[b,1]]){let keep=ds[i].filter(v=>viable.some(p=>p[k]===v));if(keep.length<ds[i].length){ds[i]=keep;changed=true;}}}
+   for(let l of s.links){const members=linkMembers(l);let viable=l.allowed.filter(p=>members.every((i,k)=>ds[i].includes(p[k])));if(!viable.length)return false;for(let k=0;k<members.length;k++){let i=members[k],keep=ds[i].filter(v=>viable.some(p=>p[k]===v));if(keep.length<ds[i].length){ds[i]=keep;changed=true;}}}
   }return true;
  }
- function visit(ds){if(count>1||exhausted)return;if(++nodes>budget){exhausted=true;return;}if(!propagate(ds))return;let i=-1;for(let j=0;j<N;j++)if(ds[j].length>1&&(i<0||ds[j].length<ds[i].length))i=j;if(i<0){let state=ds.map(x=>x[0]);if(nightmarePower(s,state).solved){count++;solution=state;}return;}branches++;for(let v of ds[i]){let copy=ds.slice();copy[i]=[v];visit(copy);if(count>1||exhausted)return;}}
+ function visit(ds){if(count>1||exhausted)return;if(++nodes>budget){exhausted=true;return;}if(!propagate(ds))return;let i=-1;for(let j=0;j<N;j++)if(ds[j].length>1&&(i<0||ds[j].length<ds[i].length))i=j;if(i<0){let state=ds.map(x=>x[0]);if(nightmarePower(s,state).solved&&(!differentRouting||state.some((v,k)=>v!==s.solution[k]&&(v<19||nightmarePorts(v)!==nightmarePorts(s.solution[k]))))){count++;solution=state;}return;}branches++;for(let v of ds[i]){let copy=ds.slice();copy[i]=[v];visit(copy);if(count>1||exhausted)return;}}
  visit(nightmareDomains(s.solution,n));return {count,unique:count===1&&!exhausted,solution,nodes,branches,exhausted};
 }
 function nightmareLink(a,b,state){let x=state[a],y=state[b],allowed=[];for(let i=0;i<4;i++){if(!allowed.some(([p,q])=>p===x&&q===y))allowed.push([x,y]);x=nightmareRotate(x);y=nightmareRotate(y);}return {a,b,allowed};}
@@ -391,11 +400,59 @@ function nightmareCandidate(n){
  }
  return c;
 }
-function nightmareTurn(state,i,links){
- const link=links.find(l=>l.a===i||l.b===i);let indices=link?[link.a,link.b]:[i];
- for(let j of indices)state[j]=nightmareRotate(state[j]);return indices;
+function nightmareTurn(state,i,links){const link=links.find(l=>linkMembers(l).includes(i));let indices=link?linkMembers(link):[i],signs=link?linkSigns(link):[1],dir=signs[indices.indexOf(i)];indices.forEach((j,k)=>state[j]=nightmareSpin(state[j],dir*signs[k]));return indices;}
+function nightmareLinkedCandidate(n){
+ const c=nightmareBase(n,true);if(!c)return null;c.links=[];
+ const choices=shuffle(c.solution.map((v,i)=>((v===5||v===10)&&!c.sources.includes(i)&&!c.terminals.some(t=>t.i===i))?i:-1).filter(i=>i>=0)),diodes=[];
+ for(let i of choices){
+  const original=c.solution[i];let accepted=false;
+  for(let d of shuffle(original===5?[0,2]:[1,3])){c.solution[i]=19+d;if(nightmarePower(c,c.solution).solved){accepted=true;break;}}
+  if(!accepted){c.solution[i]=original;continue;}diodes.push(i);if(diodes.length===3)break;
+ }
+ if(diodes.length!==3)return null;
+ const colors=nightmarePower(c,c.solution).colors;
+ const available=shuffle(c.solution.map((v,i)=>v<19&&nightmareSpin(v,2)!==v&&!c.sources.includes(i)&&!c.terminals.some(t=>t.i===i)?i:-1).filter(i=>i>=0));
+ const dist=(a,b)=>Math.abs(Math.floor(a/n)-Math.floor(b/n))+Math.abs(a%n-b%n);
+ // A same-direction pair, a counter-rotating pair, and a mixed-direction triplet.
+ // Each contains a diode and four-position partners, so 180-degree diode changes really move the partners.
+ for(let k=0;k<3;k++){
+  const a=diodes[k],members=[a],signs=k===0?[1,1]:k===1?[1,-1]:[1,1,-1];
+  for(let j=1;j<signs.length;j++){
+   const eligible=available.filter(i=>members.every(m=>dist(i,m)>=3));
+   let b=eligible.find(i=>colors[i][0]!==colors[a][0])??eligible[0];if(b===undefined)return null;
+   available.splice(available.indexOf(b),1);members.push(b);
+  }
+  c.links.push(nightmareGroup(members,signs,c.solution));
+ }
+ return c;
+}
+function newLinkedNightmare(s){
+ let best=null,score=-1;
+ for(let attempt=0;attempt<420;attempt++){
+  let c=nightmareLinkedCandidate(s.n);if(!c)continue;let proof=solveNightmare(c);if(!proof.unique||proof.solution.some((v,i)=>v!==c.solution[i]))continue;
+  // With the coupling removed, at least one different valid arrangement must exist.
+  let relaxed=solveNightmare({...c,links:[]});
+  if(relaxed.count<2)continue;
+  // Prefer boards where dropping the links admits a different wire routing, not just a diode reversal.
+  let routing=solveNightmare({...c,links:[]},60000,true);
+  let value=proof.branches+Math.log2(proof.nodes)+(routing.count?50:0);
+  if(value>score){best={...c,proof,routing:!!routing.count};score=value;}
+  if(routing.count&&proof.branches>=10||attempt>=100&&best)break;
+ }
+ if(!best)throw Error('No unique linked Nightmare circuit found');
+ s.solution=best.solution;s.sources=best.sources;s.source=s.sources[0];s.terminals=best.terminals;s.links=best.links;s.circuitLoops=best.loops;s.circuitRating={branches:best.proof.branches,nodes:best.proof.nodes,linksEssential:true,routingEssential:best.routing};
+ for(let attempt=0;attempt<100;attempt++){
+  let state=s.solution.slice(),seen=new Set();
+  for(let i=0;i<state.length;i++)if(!seen.has(i)){
+   let link=s.links.find(l=>linkMembers(l).includes(i));for(let j of link?linkMembers(link):[i])seen.add(j);
+   let turns=Math.floor(gameRandom()*4);while(turns--)nightmareTurn(state,i,s.links);
+  }
+  if(state.filter((v,i)=>v!==s.solution[i]).length>=20&&!nightmarePower(s,state).solved){s.initial=state;return;}
+ }
+ throw Error('Linked Nightmare scramble failed');
 }
 function newNightmare(s){
+ if(s.playMode==='random'||s.date>='2026-12-14'){newLinkedNightmare(s);return;}
  let best=null,score=-1;
  for(let attempt=0;attempt<320;attempt++){let c=nightmareCandidate(s.n);if(!c)continue;let proof=solveNightmare(c);if(!proof.unique||proof.solution.some((v,i)=>v!==c.solution[i]))continue;
   let value=proof.branches+Math.log2(proof.nodes);
@@ -413,8 +470,8 @@ function newNightmare(s){
 }
 function nightmareHint(s){
  let choices=s.state.map((v,i)=>v!==s.solution[i]?i:-1).filter(i=>i>=0);if(!choices.length)return;
- let i=pick(choices),link=s.links.find(l=>l.a===i||l.b===i),indices=link?[link.a,link.b]:[i];
- snapshot();for(let j of indices)s.state[j]=s.solution[j];s.highlight=i;s.hints--;message(link?'Both linked tiles corrected.':'The highlighted tile has been corrected.');checkCircuit();
+ let i=pick(choices),link=s.links.find(l=>linkMembers(l).includes(i)),indices=link?linkMembers(link):[i];
+ snapshot();for(let j of indices)s.state[j]=s.solution[j];s.highlight=i;s.hints--;message(link?'Linked group corrected.':'The highlighted tile has been corrected.');checkCircuit();
 }
 function nightmareArt(v,colors,source,terminal){
  const palette=['#8c9daf','#f6d57f','#8cdcf8','#ff9696'];
@@ -428,12 +485,12 @@ function nightmareArt(v,colors,source,terminal){
 function renderNightmare(){
  let s=current,b=$('board'),p=nightmarePower(s),locked=s.phase==='won'||s.phase==='lost';b.className='board circuit advancedCircuit nightmareCircuit';b.style.gridTemplateColumns='repeat('+s.n+',minmax(0,1fr))';
  b.innerHTML=s.state.map((v,i)=>{
-  let k=s.sources.indexOf(i),source=k<0?0:1<<k,terminal=s.terminals.find(t=>t.i===i)?.color||0,colors=p.colors[i],link=s.links.findIndex(l=>l.a===i||l.b===i),linkLabel=link<0?'':String.fromCharCode(65+link),kind=source?(source===1?'Gold':'Blue')+' generator':terminal?(terminal===1?'Gold':'Blue')+' terminal':v===18?'Fixed straight bridge':v>=19?'Diode pointing '+['up','right','down','left'][v-19]:v>=16?'Independent elbow channels':'Wire';
-  let label=kind+', row '+(Math.floor(i/s.n)+1)+', column '+(i%s.n+1)+(linkLabel?', linked pair '+linkLabel:'')+', ports '+directions.map((_,d)=>nightmarePorts(v)&(1<<d)?['up','right','down','left'][d]:null).filter(Boolean).join(', ');
-  return '<button class="tile'+(colors.every(c=>c===1||c===2)?' on':'')+(colors.includes(3)?' shorted':'')+(i===s.highlight?' hinted':'')+(linkLabel?' linked link'+linkLabel:'')+'" data-i="'+i+'" aria-label="'+label+'" '+(locked?'disabled':'')+'><svg viewBox="0 0 64 64" aria-hidden="true">'+nightmareArt(v,colors,source,terminal)+(linkLabel?'<rect x="43" y="43" width="19" height="19" rx="4" fill="'+(link===0?'#c7a4f2':'#ffa5ce')+'"/><text x="52.5" y="57" text-anchor="middle" font-size="12" font-weight="800" fill="#232138">'+linkLabel+'</text>':'')+'</svg></button>';
+  let k=s.sources.indexOf(i),source=k<0?0:1<<k,terminal=s.terminals.find(t=>t.i===i)?.color||0,colors=p.colors[i],link=s.links.findIndex(l=>linkMembers(l).includes(i)),linkLabel=link<0?'':String.fromCharCode(65+link),sign=link<0?1:linkSigns(s.links[link])[linkMembers(s.links[link]).indexOf(i)],kind=source?(source===1?'Gold':'Blue')+' generator':terminal?(terminal===1?'Gold':'Blue')+' terminal':v===18?'Fixed straight bridge':v>=19?'Diode pointing '+['up','right','down','left'][v-19]:v>=16?'Independent elbow channels':'Wire';
+  let label=kind+', row '+(Math.floor(i/s.n)+1)+', column '+(i%s.n+1)+(linkLabel?', linked group '+linkLabel+(sign<0?', opposite rotation':''):'')+', ports '+directions.map((_,d)=>nightmarePorts(v)&(1<<d)?['up','right','down','left'][d]:null).filter(Boolean).join(', ');
+  return '<button class="tile'+(colors.every(c=>c===1||c===2)?' on':'')+(colors.includes(3)?' shorted':'')+(i===s.highlight?' hinted':'')+(linkLabel?' linked link'+linkLabel:'')+'" data-i="'+i+'" aria-label="'+label+'" '+(locked?'disabled':'')+'><svg viewBox="0 0 64 64" aria-hidden="true">'+nightmareArt(v,colors,source,terminal)+(linkLabel?'<rect x="43" y="43" width="19" height="19" rx="4" fill="'+(['#c7a4f2','#ffa5ce','#a8dec1'][link])+'"/><text x="52.5" y="57" text-anchor="middle" font-size="9.5" font-weight="800" fill="#232138">'+linkLabel+(s.links[link].members?(sign<0?'−':'+'):'')+'</text>':'')+'</svg></button>';
  }).join('');
- b.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{let i=Number(btn.dataset.i);if(nightmareRotate(s.state[i])===s.state[i])return;if(!begin())return;snapshot();let changed=nightmareTurn(s.state,i,s.links);s.moves++;s.highlight=-1;message(changed.length===2?'Linked pair rotated together.':'Match all wires and respect diode directions.');checkCircuit();});
- $('extra').innerHTML='<div class="legend"><span><i style="background:#f6d57f"></i>Gold power</span><span><i style="background:#8cdcf8"></i>Blue power</span><span><i style="background:#ff9696"></i>Short circuit</span></div><p class="circuitNotes">Diodes pass power only towards the arrow. Straight bridges cross without joining and do not rotate. Matching A / B badges rotate together. Both channels of every crossover must be powered; generators must stay isolated.</p><div class="circuitRating">Solver checked · Unique solution · 3 diodes · 1 bridge · 2 linked pairs · No hard time limit</div>'+(p.shorted?'<p class="circuitShort">Short circuit — separate the two supplies.</p>':'');
+ b.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{let i=Number(btn.dataset.i);if(nightmareRotate(s.state[i])===s.state[i])return;if(!begin())return;snapshot();let changed=nightmareTurn(s.state,i,s.links);s.moves++;s.highlight=-1;message(changed.length>1?'Linked group rotated.':'Match all wires and respect diode directions.');checkCircuit();});
+ $('extra').innerHTML='<div class="legend"><span><i style="background:#f6d57f"></i>Gold power</span><span><i style="background:#8cdcf8"></i>Blue power</span><span><i style="background:#ff9696"></i>Short circuit</span></div><p class="circuitNotes">Diodes pass power only towards the arrow. Straight bridges cross without joining and do not rotate. '+(s.links.some(l=>l.members)?'Matching letters rotate together. Same signs turn the same way; opposite signs counter-rotate. C links three tiles.':'Matching A / B badges rotate together.')+' Both channels of every crossover must be powered; generators must stay isolated.</p><div class="circuitRating">Solver checked · Unique solution · 3 diodes · 1 bridge · '+(s.links.some(l=>l.members)?'2 pairs + 1 triplet · Links essential':'2 linked pairs')+' · No hard time limit</div>'+(p.shorted?'<p class="circuitShort">Short circuit — separate the two supplies.</p>':'');
  commonRender(100*p.powered/s.state.length,p.powered+'/'+s.state.length,s.moves);
 }
 const directions=[[-1,0],[0,1],[1,0],[0,-1]],ends=[[32,0],[64,32],[32,64],[0,32]];
