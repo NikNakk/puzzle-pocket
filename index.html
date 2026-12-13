@@ -478,7 +478,7 @@ function nightmareArt(v,colors,source,terminal){
  const line=(path,c,w=6)=>'<path d="'+path+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" stroke-linecap="round"/>';
  if(v===18)return line('M32 0V64',palette[colors[0]])+line('M0 32H18Q32 9 46 32H64','#182631',12)+line('M0 32H18Q32 9 46 32H64',palette[colors[1]]);
  if(v>=19){
-  const angle=(v-19)*90;return '<g transform="rotate('+angle+' 32 32)">'+line('M32 64V37',palette[colors[0]])+line('M32 27V0',palette[colors[1]])+'<path d="M23 38L32 28L41 38Z" fill="#f4e3ac"/><path d="M22 26H42" stroke="#f4e3ac" stroke-width="3.5"/></g>';
+  const angle=(v-19)*90;return '<g transform="rotate('+angle+' 32 32)">'+line('M32 64V37',palette[colors[0]])+line('M32 27V0',palette[colors[1]])+'<path d="M23 38L32 28L41 38Z" fill="#e5e9ed"/><path d="M22 26H42" stroke="#e5e9ed" stroke-width="3.5"/></g>';
  }
  return advancedCircuitArt(v,colors,source,terminal);
 }
