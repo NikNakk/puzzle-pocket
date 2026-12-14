@@ -30,7 +30,7 @@ function makeEngine(T){
  let disposed=false;
  // A network failure is not permanent: retry on the next view or mode selection.
  const photoErrors=new Map();
- let photoRevision=0,builtPhotoRevision=-1;
+ let photoRevision=0,builtPhotoRevision=-1,usePhoto=false,builtPhoto=false;
  function photoWanted(w){
   const kinds=new Set([w.type==='urban'?'ground':w.type==='hills'?'moor':w.type==='forest'?'forestfloor':'dust']);
   if(w.roads.length&&w.type!=='moon')kinds.add(w.type==='urban'?'asphalt':'road');
@@ -68,13 +68,13 @@ function makeEngine(T){
     const [normalMap,roughnessMap]=await Promise.all([loadPhotoMap(kind,'nor_gl'),loadPhotoMap(kind,'rough')]);
     if(disposed){map.dispose();normalMap?.dispose();roughnessMap?.dispose();return}
     photoTextures.set(kind,{map,...(normalMap?{normalMap}:{}),...(roughnessMap?{roughnessMap}:{})});
-    const old=materials.get(kind);if(old){materials.delete(kind);old.dispose();}
+    const old=materials.get(kind+'|photo');if(old){materials.delete(kind+'|photo');old.dispose();}
     photoRevision++;
    })().finally(()=>photoPending.delete(kind)));
    return photoPending.get(kind);
   }));
  }
- let current=null,lost=false,nearDetail=null;const envs=new Map();
+ let current=null,lost=false,nearDetail=null,contactTexture=null;const envs=new Map();
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
   if(textures.has(kind))return textures.get(kind);
@@ -151,11 +151,11 @@ function makeEngine(T){
   const pair={map:tex(c,true),bumpMap:tex(bc,false)};textures.set(kind,pair);return pair;
  }
  function mat(kind){
-  if(materials.has(kind))return materials.get(kind);
-  const plain=kind==='plain'||kind==='glass'||kind==='metal',photo=photoTextures.get(kind),tx=photo||(plain?{}:texture(kind==='asphalt'?'road':kind));
+  const key=kind+(usePhoto&&photoTextures.get(kind)?'|photo':'|procedural');if(materials.has(key))return materials.get(key);
+  const plain=kind==='plain'||kind==='glass'||kind==='metal',photo=usePhoto&&photoTextures.get(kind),tx=photo||(plain?{}:texture(kind==='asphalt'?'road':kind));
   const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,...tx,roughness:kind==='glass'?.19:kind==='water'?.24:kind==='metal'?.39:kind==='solar'?.26:.9,metalness:kind==='metal'?.58:kind==='solar'?.45:kind==='glass'?.22:0,envMapIntensity:kind==='glass'?.95:kind==='metal'||kind==='solar'?.85:kind==='water'?.75:.22,bumpScale:kind==='brick'?.005:kind==='ground'||kind==='moor'||kind==='forestfloor'?.0035:kind==='rock'?.006:kind==='leaves'?.009:.004});
   if(photo){m.normalScale.set(.85,.85);if(photo.roughnessMap)m.roughness=1;}
-  materials.set(kind,m);return m;
+  materials.set(key,m);return m;
  }
  function classify(w,f,o,n){
   if(!o){if(f.kind==='terrain'||f.kind==='grass')return w.type==='moon'?'dust':w.type==='forest'?'forestfloor':w.type==='hills'?'moor':'ground';if(f.kind==='track'||f.kind==='road')return w.type==='moon'?'dust':w.type==='urban'?'asphalt':'road';if(f.kind==='paving')return 'paving';if(f.kind==='marking')return 'plain';let c=new T.Color(f.c),g=new T.Color(w.ground);if(w.type==='urban'){
@@ -166,7 +166,11 @@ function makeEngine(T){
   if(f.c==='#c8b68d'||f.c==='#aaa4a2')return w.type==='moon'?'dust':'road';
   return Math.max(Math.abs(c.r-g.r),Math.abs(c.g-g.g),Math.abs(c.b-g.b))<.17?(w.type==='moon'?'dust':w.type==='forest'?'forestfloor':w.type==='hills'?'moor':'ground'):'road'}
  
-  if(o.t==='tree'||o.t==='pine'){const c=new T.Color(f.c);return f.c==='#795d45'||c.r>c.g*1.3?'bark':'leaves'}
+  if(o.t==='tree'||o.t==='pine'){
+   const chroma=hex=>{let c=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)),sum=c.reduce((a,b)=>a+b,0)||1;return c.map(x=>x/sum)};
+   const a=chroma(f.c),distance=hex=>chroma(hex).reduce((sum,x,i)=>sum+(x-a[i])**2,0);
+   return distance('#795d45')<=distance(o.c)?'bark':'leaves';
+  }
   if(o.t==='rock'||o.t==='crater')return 'rock';
   if(o.t==='pond')return 'water';
   if(o.t==='solar')return f.c===o.c?'solar':'metal';
@@ -195,22 +199,84 @@ function makeEngine(T){
  }
  function foliage(w){
   const trees=w.objects.filter(o=>o.t==='tree'||o.t==='pine');if(!trees.length)return;
-  const lobes=[],branches=[],leaf=new T.IcosahedronGeometry(1,2),branch=new T.CylinderGeometry(.48,1,1,7),up=new T.Vector3(0,1,0);
+  const clusters=[],branches=[],leaves=[],up=new T.Vector3(0,1,0),leafGeo=new T.IcosahedronGeometry(1,1),branchGeo=new T.CylinderGeometry(.40,1,1,7);
+  // Break up the perfectly rounded cluster mesh, with deterministic vertex displacement.
+  const pos=leafGeo.attributes.position;
+  for(let j=0;j<pos.count;j++){let x=pos.getX(j),y=pos.getY(j),z=pos.getZ(j),f=1+.14*Math.sin(x*17+y*11+z*7)*Math.cos(z*19-y*8);pos.setXYZ(j,x*f,y*f,z*f)}
+  leafGeo.computeVertexNormals();
+  const lp=[],lc=[],li=[];
+  // A little spray of folded, pointed leaves rather than solid geometric balls.
+  for(let j=0;j<5;j++){let a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,k=lp.length/3;
+   lp.push(0,0,0,dx*.42+sx*.24,.12,dz*.42+sz*.24,dx,.02,dz,dx*.42-sx*.24,.12,dz*.42-sz*.24,dx*.45,.23,dz*.45);
+   lc.push(.52,.52,.52,.82,.82,.82,.94,.94,.94,.68,.68,.68,1,1,1);li.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
+  }
+  const spray=new T.BufferGeometry();spray.setAttribute('position',new T.Float32BufferAttribute(lp,3));spray.setAttribute('color',new T.Float32BufferAttribute(lc,3));spray.setIndex(li);spray.computeVertexNormals();
   for(let o of trees){
-   let r=seeded(w.seed+'/detail/'+o.id),base=w.H(o.x,o.z),pine=o.t==='pine',color=new T.Color(o.c),a=o.a,b=o.b,h=o.h;
-   let tiers=pine?[[.28,.68],[.43,.58],[.58,.43],[.72,.27],[.84,.13]]:[[.48,.66],[.61,.74],[.73,.56],[.85,.31]];
+   const r=seeded(w.seed+'/tree-shape/v3/'+o.id),base=w.H(o.x,o.z),pine=o.t==='pine',color=new T.Color(o.c),a=o.a,b=o.b,h=o.h,phase=r()*6.283;
+   const branch=(start,end,rad)=>{let d=end.clone().sub(start);if(d.lengthSq()<1e-8)return;branches.push({mid:start.clone().addScaledVector(d,.5),rot:new T.Quaternion().setFromUnitVectors(up,d.clone().normalize()),len:d.length(),rad,color:new T.Color('#795d45').multiplyScalar(.70+r()*.42)})};
+   const tiers=pine?[[.25,.70],[.40,.65],[.55,.49],[.69,.35],[.81,.22],[.91,.09]]:[[.42,.46],[.54,.72],[.67,.75],[.79,.55],[.89,.31]];
    for(let [height,rad] of tiers){
-    let count=pine?7:6,phase=r()*Math.PI*2;
+    const count=pine?7:6;
     for(let j=0;j<count;j++){
-     let q=phase+j*Math.PI*2/count+(r()-.5)*.25,rr=rad*(.82+r()*.13),x=o.x+Math.cos(q)*a*rr,z=o.z+Math.sin(q)*b*rr,y=base+h*(height+(r()-.5)*.035),l=pine?.22:.27;
-     lobes.push({x,y,z,sx:a*l*(.8+r()*.4),sy:pine?h*.051:h*.086,sz:b*l*(.8+r()*.4),q,color:color.clone().multiplyScalar(.68+r()*.55)});
-     if(height<.75){let start=new T.Vector3(o.x,base+h*(height-.06),o.z),end=new T.Vector3(x,y,z),d=end.clone().sub(start),mid=start.clone().addScaledVector(d,.5);branches.push({mid,rot:new T.Quaternion().setFromUnitVectors(up,d.clone().normalize()),len:d.length(),rad:a*(pine?.032:.049),color:new T.Color('#795d45').multiplyScalar(.74+r()*.36)});}
+     const q=phase+j*6.283/count+height*3+(r()-.5)*.5,rr=rad*(.78+r()*.17),x=o.x+Math.cos(q)*a*rr,z=o.z+Math.sin(q)*b*rr,y=base+h*(height+(r()-.5)*.04),end=new T.Vector3(x,y,z);
+     const start=new T.Vector3(o.x,base+h*(height-(pine?.04:.14)),o.z),mid=start.clone().lerp(end,.56);mid.y+=h*(pine?-.026:.035);
+     branch(start,mid,a*(pine?.035:.065));branch(mid,end,a*(pine?.018:.032));
+     const width=pine?.18:.25,sy=pine?h*.035:h*.075;
+     clusters.push({x,y,z,sx:a*width*(.8+r()*.35),sy,sz:b*width*(.8+r()*.35),q,color:color.clone().multiplyScalar(.66+r()*.47)});
+     // Individual leaf sprays/needle fans, held within the mapped crown envelope.
+     for(let l=0;l<(pine?12:10);l++){
+      let angle=r()*6.283,dist=r()*.17,px=x+Math.cos(angle)*a*dist,pz=z+Math.sin(angle)*b*dist,py=y+(r()-.5)*sy*2,sz=Math.min(a,b)*(pine?.14:.17)*(.65+r()*.5);
+      if(Math.hypot((px-o.x)/a,(pz-o.z)/b)> .90||py>base+h*.975)continue;
+      leaves.push({x:px,y:py,z:pz,s:sz,q:angle,tilt:(r()-.5)*1.9,color:color.clone().multiplyScalar(.76+r()*.56)});
+     }
     }
    }
   }
-  const obj=new T.Object3D(),make=(geo,rows,material,fn)=>{if(!rows.length){geo.dispose();material.dispose();return}let m=new T.InstancedMesh(geo,material,rows.length);rows.forEach((v,i)=>{fn(v,obj);obj.updateMatrix();m.setMatrixAt(i,obj.matrix);m.setColorAt(i,v.color)});m.castShadow=true;m.receiveShadow=true;root.add(m)};
-  make(leaf,lobes,new T.MeshStandardMaterial({...texture('leaves'),roughness:.94,bumpScale:.007,envMapIntensity:.2}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(.15,v.q,.24);m.scale.set(v.sx,v.sy,v.sz)});
-  make(branch,branches,new T.MeshStandardMaterial({...texture('bark'),roughness:1,bumpScale:.003}), (v,m)=>{m.position.copy(v.mid);m.quaternion.copy(v.rot);m.scale.set(v.rad,v.len,v.rad)});
+  const obj=new T.Object3D(),make=(geo,rows,material,fn,shadows=true)=>{if(!rows.length){geo.dispose();material.dispose();return}let m=new T.InstancedMesh(geo,material,rows.length);rows.forEach((v,i)=>{fn(v,obj);obj.updateMatrix();m.setMatrixAt(i,obj.matrix);m.setColorAt(i,v.color)});m.castShadow=shadows;m.receiveShadow=true;root.add(m)};
+  make(leafGeo,clusters,new T.MeshStandardMaterial({...texture('leaves'),roughness:.96,bumpScale:.004,envMapIntensity:.16}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(.21,v.q,.35);m.scale.set(v.sx,v.sy,v.sz)});
+  make(branchGeo,branches,new T.MeshStandardMaterial({...texture('bark'),roughness:1,bumpScale:.003}), (v,m)=>{m.position.copy(v.mid);m.quaternion.copy(v.rot);m.scale.set(v.rad,v.len,v.rad)});
+  make(spray,leaves,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.95,envMapIntensity:.15}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(v.tilt,v.q,v.tilt*.65);m.scale.set(v.s,v.s,v.s)},false);
+ }
+ // Architectural relief stays close to the original footprint, preserving the map clues.
+ function architecturalDetail(w){
+  const rows=[],TINT=new T.Color('#c9c3ae'),dark=new T.Color('#635b50');
+  for(let o of w.objects.filter(o=>['flat','gable','cabin','tower'].includes(o.t))){
+   const y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang);
+   const add=(u,v,k,sx,sy,sz,col,rot=0)=>{rows.push({x:o.x+u*co-v*si,y:y+k,z:o.z+u*si+v*co,sx,sy,sz,ang:-o.ang+rot,color:col})};
+   const col=new T.Color(o.c),trim=col.clone().lerp(TINT,.52),rowsN=Math.max(1,Math.floor(o.h/.26));
+   for(let side=0;side<4;side++){
+    let span=side%2?o.b:o.a,dep=side%2?o.a:o.b;
+    for(let j=0;j<rowsN;j++)for(let m of [-1,1]){
+     let u=m*span*.48,k=.11+j*(o.h-.12)/rowsN,ww=span*.22,hh=Math.min(.13,o.h*.24);
+     // Match the original windows, now with projecting sills and lintels.
+     let local=(k,depth,width,height,color)=>{if(side%2)add((side===1?1:-1)*(dep+depth),u,k,.017,height,width,color);else add(u,(side===0?-1:1)*(dep+depth),k,width,height,.017,color)};
+     local(k-.009,.012,ww*2+.024,.014,trim);local(k+hh+.006,.010,ww*2+.012,.011,col.clone().multiplyScalar(.80));
+    }
+   }
+   // Rainwater downpipes tucked against two corners; eaves and plinths on existing walls.
+   for(let corner of [-1,1])add(corner*(o.a-.025),-o.b-.009,o.h*.51,.012,o.h*.94,.012,dark);
+   if(o.t==='gable'||o.t==='cabin'){
+    add(-o.a-.025,0,o.h-.006,.022,.025,2*o.b+.06,trim);add(o.a+.025,0,o.h-.006,.022,.025,2*o.b+.06,trim);
+    // A chimney beside the ridge, not taller than the existing roof silhouette by more than 0.02.
+    add(o.a*.28,o.b*.49,o.h+.12,.06,.19,.06,col.clone().multiplyScalar(.70));add(o.a*.28,o.b*.49,o.h+.217,.073,.018,.073,dark);
+   }
+  }
+  if(!rows.length)return;
+  const geo=new T.BoxGeometry(1,1,1),mat=new T.MeshStandardMaterial({roughness:.89,envMapIntensity:.14}),m=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
+  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.ang,0);obj.scale.set(v.sx,v.sy,v.sz);obj.updateMatrix();m.setMatrixAt(i,obj.matrix);m.setColorAt(i,v.color)});m.castShadow=true;m.receiveShadow=true;root.add(m);
+ }
+ // Soft, ground-conforming contact occlusion around each mapped object.
+ function contactShadows(w){
+  const pos=[],uv=[],idx=[],H=w.surfaceHeight||w.H,N=8;
+  for(let o of w.objects){if(['pond','crater','solar'].includes(o.t))continue;
+   const radius=Math.max(o.a,o.b)*1.26,base=pos.length/3;
+   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){let u=i/N,v=j/N,x=o.x+(u-.5)*2*radius,z=o.z+(v-.5)*2*radius;pos.push(x,H(x,z)+(w.type==='urban'?.009:.008),z);uv.push(u,v)}
+   for(let j=0;j<N;j++)for(let i=0;i<N;i++){let k=base+j*(N+1)+i;idx.push(k,k+N+1,k+1,k+1,k+N+1,k+N+2)}
+  }
+  if(!pos.length)return;
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);
+  if(!contactTexture){const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d'),g=ctx.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(0,0,0,.75)');g.addColorStop(.44,'rgba(0,0,0,.44)');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(0,0,128,128);contactTexture=new T.CanvasTexture(c)}
+  const mat=new T.MeshBasicMaterial({map:contactTexture,transparent:true,opacity:.65,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),m=new T.Mesh(geo,mat);m.userData.localMaterial=true;m.renderOrder=1;root.add(m);
  }
  function smallGroundDetail(w,view=null){
   let r=seeded(w.seed+'/microground/v3'+(view?'/'+view.px+'/'+view.pz+'/'+view.dir:'')),n=w.n,rows=[],moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
@@ -249,12 +315,16 @@ function makeEngine(T){
  }
 
  function build(w){
-  for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}
+  for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.map(o=>[o.id,o]));
   for(const f of w.faces){
    const o=ids.get(f.id),col=new T.Color(f.c);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
    for(let j=1;j<f.v.length-1;j++){
-    let a=f.v[0],b=f.v[j],c=f.v[j+1],n=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
+    let a=f.v[0],b=f.v[j],c=f.v[j+1];
+    if(o&&(o.t==='tree'||o.t==='pine')&&classify(w,f,o,{y:0})==='leaves'){
+     const taper=v=>[o.x+(v[0]-o.x)*.70,v[1],o.z+(v[2]-o.z)*.70];a=taper(a);b=taper(b);c=taper(c);
+    }
+    let n=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
     if(n.lengthSq()<1e-14)continue;n.normalize();
     // Upward ground normals prevent inverted ground lighting. Double-sided materials handle walls.
     let flip=!o&&n.y<0;if(flip){n.negate();[b,c]=[c,b]}
@@ -265,7 +335,7 @@ function makeEngine(T){
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
     for(let v of [a,b,c]){
      g.p.push(...v);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
-     const shade=photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col;
+     const shade=usePhoto&&photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col;
      g.c.push(shade.r,shade.g,shade.b);
      if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
     }
@@ -275,21 +345,22 @@ function makeEngine(T){
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeBoundingSphere();
    let m=new T.Mesh(geo,mat(g.kind));m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
-  foliage(w);smallGroundDetail(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
+  foliage(w);architecturalDetail(w);contactShadows(w);smallGroundDetail(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=w.type==='moon'?.35:w.type==='forest'?1.05:1.25;sun.intensity=w.type==='moon'?4.1:w.type==='forest'?2.6:3.05;
   scene.fog=w.type==='moon'?null:new T.FogExp2(0xc0d1db,w.type==='forest'?.035:.023);
   current=w;renderer.shadowMap.needsUpdate=true;
  }
- function render(w,p,dst){
+ function render(w,p,dst,photographic=false){
+  usePhoto=photographic;
   if(lost||renderer.getContext().isContextLost())throw Error('Three.js context lost');
   // Render at the actual displayed pixel density, rather than enlarging a 720px image.
   const gl=renderer.getContext(),limit=Math.min(1920,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   const css=dst.getBoundingClientRect().width||720,dpr=Math.min(3,window.devicePixelRatio||1);
   const W=Math.max(12,Math.floor(Math.min(limit,Math.max(720,css*dpr))/12)*12),H=W*7/12;
   if(canvas.width!==W||canvas.height!==H)renderer.setSize(W,H,false);
-  if(current!==w||builtPhotoRevision!==photoRevision){build(w);builtPhotoRevision=photoRevision;}
+  if(current!==w||builtPhoto!==usePhoto||(usePhoto&&builtPhotoRevision!==photoRevision)){build(w);builtPhotoRevision=photoRevision;builtPhoto=usePhoto;}
   if(nearDetail){root.remove(nearDetail);nearDetail.geometry.dispose();nearDetail.material.dispose();nearDetail.dispose?.();}
   nearDetail=smallGroundDetail(w,p)||null;
   let [dx,dz]=[[0,-1],[1,0],[0,1],[-1,0]][p.dir],y=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25);
@@ -297,7 +368,7 @@ function makeEngine(T){
   renderer.render(scene,camera);if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Three.js draw failed');
   return canvas;
  }
- function dispose(){disposed=true;for(let pair of photoTextures.values())if(pair)for(let tex of Object.values(pair))tex.dispose();for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
+ function dispose(){disposed=true;for(let pair of photoTextures.values())if(pair)for(let tex of Object.values(pair))tex.dispose();for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}contactTexture?.dispose();sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
  return {render,dispose,prepare,photoInfo(w){
   const wanted=photoWanted(w),used=wanted.filter(k=>photoTextures.get(k)&&root.children.some(m=>!m.isInstancedMesh&&m.material.map===photoTextures.get(k).map));
   return {count:used.length,total:wanted.length,errors:[...photoErrors].filter(([k])=>wanted.some(x=>k.startsWith(x+'-'))).map(([k,v])=>k+': '+v).join('; ')};
@@ -311,15 +382,15 @@ function composite(dst,w,canvas){
  c.drawImage(canvas,0,0);
 }
 window.GridReferenceThree={
- async render(dst,w,p,valid=()=>true){
+ async render(dst,w,p,valid=()=>true,photographic=false){
   try{
    const T=await timeout(load(),8000);
    if(!valid())return false;
    if(!engine)engine=makeEngine(T);
-   const e=engine;await e.prepare(w);if(!valid()||engine!==e)return false;
-   const image=e.render(w,p,dst);
+   const e=engine;if(photographic)await e.prepare(w);if(!valid()||engine!==e)return false;
+   const image=e.render(w,p,dst,photographic);
    if(!valid())return false;
-   composite(dst,w,image);const info=e.photoInfo(w);dst.dataset.photoMaterials=String(info.count);dst.dataset.photoExpected=String(info.total);dst.dataset.photoErrors=info.errors;return true;
+   composite(dst,w,image);const info=photographic?e.photoInfo(w):{count:0,total:0,errors:''};dst.dataset.photoMaterials=String(info.count);dst.dataset.photoExpected=String(info.total);dst.dataset.photoErrors=info.errors;return true;
   }catch(e){console.warn('Grid Reference: Three.js unavailable',e);if(engine){try{engine.dispose()}catch{}engine=null}return false}
  }
 };
