@@ -29,32 +29,33 @@ function makeEngine(T){
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
   if(textures.has(kind))return textures.get(kind);
-  const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d'),im=ctx.createImageData(256,256);
+  const fine=['ground','moor','forestfloor','dust','road','rock'].includes(kind),size=fine?1024:256;
+  const c=document.createElement('canvas');c.width=c.height=size;const ctx=c.getContext('2d'),im=ctx.createImageData(size,size);
   let seed=1234567+Array.from(kind).reduce((a,b)=>Math.imul(a,31)+b.charCodeAt(0),0);const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
   const fields=Array.from({length:16*16},rand);
   function smooth(x,y){let xx=x/16,yy=y/16,i=Math.floor(xx),j=Math.floor(yy),u=xx-i,v=yy-j;u=u*u*(3-2*u);v=v*v*(3-2*v);let g=(a,b)=>fields[(b%16)*16+(a%16)];return (g(i,j)*(1-u)+g(i+1,j)*u)*(1-v)+(g(i,j+1)*(1-u)+g(i+1,j+1)*u)*v}
-  const bump=ctx.createImageData(256,256);
-  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
-   let n=rand(),s=smooth(x,y),v=205+35*s+18*(n-.5),h=135+70*s+50*(n-.5),q=(y*256+x)*4;
+  const bump=ctx.createImageData(size,size);
+  for(let py=0;py<size;py++)for(let px=0;px<size;px++){
+   let x=px*256/size,y=py*256/size,n=rand(),s=smooth(x,y),v=205+35*s+18*(n-.5),h=135+70*s+50*(n-.5),q=(py*size+px)*4;
    if(kind==='brick'){
     let row=Math.floor(y/32),u=(x+(row%2)*32)%64,t=y%32,m=u<2||t<2||u>61||t>29;
     v=m?148:218+23*Math.sin(row*12.3+Math.floor((x+(row%2)*32)/64)*8.1)+25*(n-.5)+18*(s-.5);h=m?60:190+35*(n-.5);
    }else if(kind==='roof'){
     let row=Math.floor(y/32),u=(x+(row%2)*16)%32,t=y%32;
     v=211+20*Math.sin(row*8.31+Math.floor(x/32)*4.7)+20*(n-.5)-45*Math.exp(-t*t/8)-23*Math.exp(-u*u/4);h=130+65*Math.sin(t/32*Math.PI)+18*n;
-   }else if(kind==='dust'){v=183+52*s+37*n;h=108+80*s+60*n;}
+   }else if(kind==='dust'){let speck=smooth(x*4%256,y*4%256);v=173+43*s+25*speck+45*n;h=95+62*s+44*speck+55*n;}
    else if(kind==='paving'){let u=x%64,t=y%64;v=(u<2||t<2)?150:205+25*s+15*n;h=(u<2||t<2)?75:180+25*n;}
    else if(kind==='solar'){let u=x%32,t=y%64;v=(u<1||t<1)?235:170+34*s+18*n;h=150;}
    else if(kind==='wood'){v=165+65*smooth(Math.floor(x/7),y)+20*n;h=120+80*s;}
    else if(kind==='bark'){v=155+65*smooth(x,Math.floor(y/8))+28*n;h=100+110*smooth(x,Math.floor(y/8));}
    else if(kind==='leaves'){let vein=Math.sin(x*.9+y*.24)*Math.sin(y*.68-x*.14);v=162+58*s+22*n+20*vein;h=110+75*s+28*vein+30*n;}
-   else if(kind==='ground'||kind==='rock'||kind==='moor'||kind==='forestfloor'){v=150+70*s+28*n;h=80+100*s+50*n;}
-   else if(kind==='road'){v=195+35*s+28*n;h=110+50*s+40*n;}
+   else if(kind==='ground'||kind==='rock'||kind==='moor'||kind==='forestfloor'){let m=smooth(x*4%256,y*4%256),f=smooth(x*12%256,y*12%256);v=151+36*s+28*m+24*f+28*n;h=75+40*s+38*m+42*f+52*n;}
+   else if(kind==='road'){let m=smooth(x*8%256,y*8%256);v=178+26*s+28*m+33*n;h=93+45*s+37*m+50*n;}
    else if(kind==='water'){v=220+20*Math.sin(x*.3+y*.07+s);h=140+50*Math.sin(x*.3+y*.07+s);}
    let tint=kind==='forestfloor'?[1.04,.95,.82]:kind==='moor'?[1.04,1.0,.87]:kind==='ground'?[.96,1.02,.87]:kind==='leaves'?[.94,1.01,.88]:[1,1,1];for(let k=0;k<3;k++){im.data[q+k]=Math.max(0,Math.min(255,v*tint[k]));bump.data[q+k]=Math.max(0,Math.min(255,h));}im.data[q+3]=bump.data[q+3]=255;
   }
-  ctx.putImageData(im,0,0);const bc=document.createElement('canvas');bc.width=bc.height=256;bc.getContext('2d').putImageData(bump,0,0);
-  function tex(canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());if(srgb)t.colorSpace=T.SRGBColorSpace;return t}
+  ctx.putImageData(im,0,0);const bc=document.createElement('canvas');bc.width=bc.height=size;bc.getContext('2d').putImageData(bump,0,0);
+  function tex(canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(12,renderer.capabilities.getMaxAnisotropy());if(srgb)t.colorSpace=T.SRGBColorSpace;return t}
   const pair={map:tex(c,true),bumpMap:tex(bc,false)};textures.set(kind,pair);return pair;
  }
  function mat(kind){
@@ -64,7 +65,7 @@ function makeEngine(T){
   materials.set(kind,m);return m;
  }
  function classify(w,f,o,n){
-  if(!o){let c=new T.Color(f.c),g=new T.Color(w.ground);if(w.type==='urban'){
+  if(!o){if(f.kind==='terrain'||f.kind==='grass')return w.type==='moon'?'dust':w.type==='forest'?'forestfloor':w.type==='hills'?'moor':'ground';if(f.kind==='track'||f.kind==='road')return w.type==='moon'?'dust':'road';if(f.kind==='paving')return 'paving';if(f.kind==='marking')return 'plain';let c=new T.Color(f.c),g=new T.Color(w.ground);if(w.type==='urban'){
    if(f.v.every(v=>Math.abs(v[1]-.043)<.001))return 'plain';
    if(f.v.every(v=>Math.abs(v[1]-.028)<.001))return 'road';
    if(f.v.every(v=>Math.abs(v[1]-.012)<.001)||f.v.every(v=>Math.abs(v[1]-.004)<.001))return 'paving';
@@ -81,7 +82,7 @@ function makeEngine(T){
   if(['#d2c6af','#a9b9bd','#6b5143','#eee4cb','#9b8c74','#554a3b','#625345'].includes(f.c))return 'plain';
   return Math.abs(n.y)>.35?'roof':o.t==='cabin'&&w.type==='forest'?'wood':'brick';
  }
- const scales={ground:7,moor:8,forestfloor:8,dust:9,road:10,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:6,water:4,wood:5,solar:4,plain:1,metal:1,glass:1};
+ const scales={ground:4,moor:4,forestfloor:4,dust:5,road:6,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:5,water:4,wood:5,solar:4,plain:1,metal:1,glass:1};
  function seeded(seed){let h=2166136261;for(let c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return ()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296}}
  function landscapeSky(w){
   const key=w.type;if(envs.has(key))return envs.get(key);
@@ -119,23 +120,44 @@ function makeEngine(T){
   make(branch,branches,new T.MeshStandardMaterial({...texture('bark'),roughness:1,bumpScale:.003}), (v,m)=>{m.position.copy(v.mid);m.quaternion.copy(v.rot);m.scale.set(v.rad,v.len,v.rad)});
  }
  function smallGroundDetail(w){
-  if(w.type==='urban'||w.type==='moon')return;
-  let r=seeded(w.seed+'/microground'),rows=[],n=w.n;
-  function roadDistance(x,z){let best=Infinity;for(let rd of w.roads)for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1)));best=Math.min(best,Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t)-rd.width/2)}return best}
-  for(let i=0;i<Math.min(2800,n*n*23);i++){
-   let x=r()*n,z=r()*n;if(roadDistance(x,z)<.07||w.objects.some(o=>Math.hypot(x-o.x,z-o.z)<Math.max(o.a,o.b)+.04)||w.positions.some(p=>Math.hypot(x-p.px,z-p.pz)<.20))continue;
-   rows.push({x,z,y:w.H(x,z)+.012,h:.012+r()*.018,angle:r()*Math.PI*2,c:new T.Color(w.type==='forest'?(r()<.4?'#746d46':'#566b38'):(r()<.25?'#9b8d53':'#7d864b')).multiplyScalar(.7+r()*.55)});
+  let r=seeded(w.seed+'/microground/v2'),n=w.n,rows=[],moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
+  const H=w.surfaceHeight||w.H;
+  const segs=[];for(let rd of w.roads)for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1];segs.push({a,dx,dz,len:dx*dx+dz*dz||1,margin:rd.width/2+(urban?.11:.035)})}
+  function clear(x,z){
+   for(let s of segs){let u=Math.max(0,Math.min(1,((x-s.a[0])*s.dx+(z-s.a[1])*s.dz)/s.len));if(Math.hypot(x-s.a[0]-s.dx*u,z-s.a[1]-s.dz*u)<s.margin)return false}
+   if(w.objects.some(o=>Math.hypot(x-o.x,z-o.z)<o.radius+.02))return false;
+   if(urban){let last=null;for(let a of w.surfaces)if(x>a.x0+.01&&x<a.x1-.01&&z>a.z0+.01&&z<a.z1-.01)last=a;if(!last)return false;let c=new T.Color(last.c);if(c.g<c.r*1.15)return false}
+   return true;
+  }
+  let count=Math.min(22000,Math.round(n*n*(urban?300:moon?95:280)));
+  for(let i=0;i<count;i++){
+   let x=r()*n,z=r()*n,patch=.55+.28*Math.sin(x*5.1+Math.sin(z*3.3))*Math.cos(z*6.2);
+   if(r()>patch||!clear(x,z))continue;
+   let h=moon?.008+r()*.016:forest?.017+r()*.035:.021+r()*.037;
+   let c=moon?(r()<.5?'#827d7b':'#a39d97'):forest?(r()<.38?'#91805c':r()<.5?'#53673a':'#788344'):(r()<.25?'#a89959':r()<.5?'#7d9046':'#59773b');
+   rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:new T.Color(c).multiplyScalar(.75+r()*.48)});
   }
   if(!rows.length)return;
-  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute([-.009,0,0,.006,0,0,.004,1,0,0,0,-.007,0,0,.009,0,1,.003],3));geo.computeVertexNormals();
-  let mat=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:1,envMapIntensity:.1}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;obj.scale.set(1,v.h,1);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);
+  let geo;
+  if(moon){geo=new T.IcosahedronGeometry(1,0);geo.translate(0,.55,0)}
+  else{
+   // Curved tapered blades in several orientations, with dark bases and bright tips.
+   const p=[],colors=[],idx=[];
+   for(let i=0;i<5;i++){let a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,root=.08+(i%2)*.07,tip=.24+(i%3)*.08,height=.65+(i%3)*.17,offset=p.length/3;
+    for(let [dist,y,width] of [[root,0,.09],[root+.08,height*.56,.065],[tip,height,0]])for(let side of [-1,1]){p.push(dx*dist+sx*width*side,y,dz*dist+sz*width*side);let k=.55+.45*y;colors.push(k,k,k)}
+    idx.push(offset,offset+1,offset+2,offset+1,offset+3,offset+2,offset+2,offset+3,offset+4,offset+3,offset+5,offset+4);
+   }
+   geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
+  }
+  const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:!moon,roughness:1,envMapIntensity:.12}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
+  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:v.h*.70;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);
  }
 
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}
   let groups=new Map(),ids=new Map(w.objects.map(o=>[o.id,o]));
   for(const f of w.faces){
-   const o=ids.get(f.id),col=new T.Color(f.c);
+   const o=ids.get(f.id),col=new T.Color(f.c);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
    for(let j=1;j<f.v.length-1;j++){
     let a=f.v[0],b=f.v[j],c=f.v[j+1],n=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
     if(n.lengthSq()<1e-14)continue;n.normalize();
@@ -147,8 +169,8 @@ function makeEngine(T){
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
     for(let v of [a,b,c]){
-     g.p.push(...v);g.n.push(n.x,n.y,n.z);g.c.push(col.r,col.g,col.b);
-     if(Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
+     g.p.push(...v);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);g.c.push(col.r,col.g,col.b);
+     if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
     }
    }
   }

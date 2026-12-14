@@ -67,11 +67,15 @@ function makeWorld(type,n,seed){
 }
 function geometry(w,r){
  const H=w.H,n=w.n,F=w.faces,urban=w.type==='urban';
- function add(v,c,id=0){F.push({v,c,id,center:v.reduce((a,p)=>[a[0]+p[0]/v.length,a[1]+p[1]/v.length,a[2]+p[2]/v.length],[0,0,0])})}
+ function add(v,c,id=0,kind=''){F.push({v,c,id,kind,center:v.reduce((a,p)=>[a[0]+p[0]/v.length,a[1]+p[1]/v.length,a[2]+p[2]/v.length],[0,0,0])})}
  function ground(x,z,y=.0){return[x,H(x,z)+y,z]}
  const step=urban?.5:.30, terrain=[];
- for(let z=0;z<n;z+=step)for(let x=0;x<n;x+=step){let b=Math.min(n,x+step),d=Math.min(n,z+step),p=[ground(x,z),ground(b,z),ground(b,d),ground(x,d)],slope=H(x,z)-H(b,d),c=tint(w.ground,clamp((urban?.99:.91)+rnd(r,urban?-.015:-.08,urban?.015:.08)+slope*.35,.72,1.14));add([p[0],p[1],p[2]],c);add([p[0],p[2],p[3]],tint(c,.98));if(!urban)terrain.push([p[0],p[1],p[2]],[p[0],p[2],p[3]])}
- for(let a of w.surfaces){add([[a.x0,.004,a.z0],[a.x1,.004,a.z0],[a.x1,.004,a.z1],[a.x0,.004,a.z1]],a.c)}
+ // Exact height of the rendered triangles, rather than the analytic height between vertices.
+ w.surfaceHeight=(x,z)=>{if(urban)return 0;x=clamp(x,0,n);z=clamp(z,0,n);let a=Math.min(Math.floor(x/step)*step,n),b=Math.min(Math.floor(z/step)*step,n),c=Math.min(n,a+step),d=Math.min(n,b+step),u=(x-a)/(c-a||1),v=(z-b)/(d-b||1),h=H(a,b),k=H(c,d);return u>=v?h+(H(c,b)-h)*u+(k-H(c,b))*v:h+(H(a,d)-h)*v+(k-H(a,d))*u};
+ // Preserve already-issued daily maps and their validated view sequence.
+ const day=w.seed.match(/^Puzzle Pocket\/grid\/v1\/(\d{4}-\d{2}-\d{2})\//)?.[1],legacyRocks=day&&day<='2026-12-14';
+ for(let z=0;z<n;z+=step)for(let x=0;x<n;x+=step){let b=Math.min(n,x+step),d=Math.min(n,z+step),p=[ground(x,z),ground(b,z),ground(b,d),ground(x,d)],slope=H(x,z)-H(b,d),c=tint(w.ground,clamp((urban?.99:.91)+rnd(r,urban?-.015:-.08,urban?.015:.08)+slope*.35,.72,1.14));add([p[0],p[1],p[2]],c,0,'terrain');add([p[0],p[2],p[3]],tint(c,.98),0,'terrain');if(!urban)terrain.push([p[0],p[1],p[2]],[p[0],p[2],p[3]])}
+ for(let a of w.surfaces){add([[a.x0,.004,a.z0],[a.x1,.004,a.z0],[a.x1,.004,a.z1],[a.x0,.004,a.z1]],a.c,0,rgb(a.c)[1]>rgb(a.c)[0]*1.08?'grass':'paving')}
  // Drape track polygons onto the *same* planar triangles as the hill terrain.
  // Clip in XZ first, then interpolate Y on the containing triangle; no buried chords.
  function drape(poly,color){
@@ -88,7 +92,7 @@ function geometry(w,r){
     }clipped=out;
    }
    if(clipped.length<3)continue;
-   add(clipped.map(([x,z])=>{let u=((x-a[0])*(d[2]-a[2])-(z-a[2])*(d[0]-a[0]))/den,v=((b[0]-a[0])*(z-a[2])-(b[2]-a[2])*(x-a[0]))/den;return [x,a[1]+u*(b[1]-a[1])+v*(d[1]-a[1])+.006,z]}),color);
+   add(clipped.map(([x,z])=>{let u=((x-a[0])*(d[2]-a[2])-(z-a[2])*(d[0]-a[0]))/den,v=((b[0]-a[0])*(z-a[2])-(b[2]-a[2])*(x-a[0]))/den;return [x,a[1]+u*(b[1]-a[1])+v*(d[1]-a[1])+.006,z]}),color,0,'track');
   }
  }
  function wldTrackColor(){return w.type==='moon'?'#aaa4a2':'#c8b68d'}
@@ -96,7 +100,7 @@ function geometry(w,r){
   for(let i=1;i<pts.length;i++){let a=pts[i-1],b=pts[i],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz),nx=-dz/l*w,nz=dx/l*w;drape([[a[0]+nx,a[1]+nz],[b[0]+nx,b[1]+nz],[b[0]-nx,b[1]-nz],[a[0]-nx,a[1]-nz]],c)}
   for(let p of pts)drape(Array.from({length:12},(_,i)=>[p[0]+w*Math.cos(i*Math.PI/6),p[1]+w*Math.sin(i*Math.PI/6)]),c)
  }
- function ribbon(rd,width,c,offset,y){let pts=rd.points;for(let i=1;i<pts.length;i++){let a=pts[i-1],b=pts[i],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz),nx=-dz/l,nz=dx/l;let steps=Math.ceil(l/.28);for(let j=0;j<steps;j++){let t=j/steps,u=(j+1)/steps,p=[a[0]+dx*t,a[1]+dz*t],q=[a[0]+dx*u,a[1]+dz*u];let v=[ground(p[0]+nx*(offset-width/2),p[1]+nz*(offset-width/2),y),ground(q[0]+nx*(offset-width/2),q[1]+nz*(offset-width/2),y),ground(q[0]+nx*(offset+width/2),q[1]+nz*(offset+width/2),y),ground(p[0]+nx*(offset+width/2),p[1]+nz*(offset+width/2),y)];add(v,tint(c,rnd(r,.96,1.04)))}}}
+ function ribbon(rd,width,c,offset,y){let pts=rd.points;for(let i=1;i<pts.length;i++){let a=pts[i-1],b=pts[i],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz),nx=-dz/l,nz=dx/l;let steps=Math.ceil(l/.28);for(let j=0;j<steps;j++){let t=j/steps,u=(j+1)/steps,p=[a[0]+dx*t,a[1]+dz*t],q=[a[0]+dx*u,a[1]+dz*u];let v=[ground(p[0]+nx*(offset-width/2),p[1]+nz*(offset-width/2),y),ground(q[0]+nx*(offset-width/2),q[1]+nz*(offset-width/2),y),ground(q[0]+nx*(offset+width/2),q[1]+nz*(offset+width/2),y),ground(p[0]+nx*(offset+width/2),p[1]+nz*(offset+width/2),y)];add(v,tint(c,rnd(r,.96,1.04)),0,y>.04?'marking':y>.02?'road':'paving')}}}
  for(let rd of w.roads){if(!urban){hillTrack(rd);continue;}if(urban)ribbon(rd,rd.width+.16,'#c7c1ad',0,.012);ribbon(rd,rd.width,urban?'#626e71':'#c8b68d',0,urban?.028:.055);if(urban&&rd.kind==='street'){let a=rd.points[0],b=rd.points[1],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz);for(let d=.18;d<l-.1;d+=.48){let p=[a[0]+dx*d/l,a[1]+dz*d/l],q=[a[0]+dx*Math.min(l,d+.17)/l,a[1]+dz*Math.min(l,d+.17)/l];ribbon({points:[p,q]},.018,'#d7d1b5',0,.043)}}}
  for(let o of w.objects){if(urban){let {x,z,a,b,h}=o;add([[x-a,0.007,z-b],[x+a+h*.40,0.007,z-b+h*.23],[x+a+h*.40,0.007,z+b+h*.23],[x-a,0.007,z+b]],'#a39f90')}let {x,z,a,b,h,ang,c,t,id}=o,y=H(x,z),co=Math.cos(ang),si=Math.sin(ang);const P=(u,v,k)=>[x+u*co-v*si,y+k,z+u*si+v*co];const face=(v,c)=>add(v.map(q=>P(...q)),c,id);
   function box(a,b,h,c,base=0){let p=[[-a,-b], [a,-b],[a,b],[-a,b]];for(let i=0;i<4;i++){let j=(i+1)%4;face([[...p[i],base],[...p[j],base],[...p[j],base+h],[...p[i],base+h]],tint(c,[.91,1,.78,.85][i]));}face(p.map(v=>[...v,base+h]),tint(c,1.1))}
@@ -108,7 +112,28 @@ function geometry(w,r){
    else ringMesh([[h*.34,0],[h*.40,a*.61],[h*.52,a*.93],[h*.68,a],[h*.83,a*.78],[h*.94,a*.43],[h,0]],c,14);
    continue
   }
-  if(t==='rock'){cone(a*1.2,0,h,c,6);continue}
+  if(t==='rock'){
+   if(legacyRocks){cone(a*1.2,0,h,c,6);continue}
+   // A rounded, fractured boulder with a buried skirt and a broad uneven crown.
+   // Independent RNG leaves all subsequent objects and the map seed unchanged.
+   const rr=rng(w.seed+'/boulder/'+id),K=10,phase=rr()*Math.PI*2,shape=Array.from({length:K},()=>.83+rr()*.19);
+   const yy=Math.min(h*.90,Math.max(a,b)*1.65),shiftX=(rr()-.5)*a*.22,shiftZ=(rr()-.5)*b*.22;
+   const rings=[],levels=[[-.12,.84],[.12,1.04],[.48,.90],[.79,.57],[.91,.30]];
+   let low=Infinity;
+   for(let u=-1;u<=1;u+=.25)for(let v=-1;v<=1;v+=.25){let q=P(a*u*1.08,b*v*1.08,0);low=Math.min(low,w.surfaceHeight(q[0],q[2]));}
+   for(let k=0;k<levels.length;k++){
+    let [height,rad]=levels[k],pts=[];
+    for(let i=0;i<K;i++){let q=phase+2*Math.PI*i/K+(rr()-.5)*.12,scale=rad*shape[i]*(.91+.13*rr()),u=a*Math.cos(q)*scale+shiftX*k/4,v=b*Math.sin(q)*scale+shiftZ*k/4,pos=P(u,v,0);
+     pos[1]=k===0?low-.09:w.surfaceHeight(pos[0],pos[2])+yy*(height+(rr()-.5)*.11);pts.push(pos);
+    }rings.push(pts);
+   }
+   const shade=(pts)=>{let [u,v,z]=pts,dx=v[0]-u[0],dy=v[1]-u[1],dz=v[2]-u[2],ex=z[0]-u[0],ey=z[1]-u[1],ez=z[2]-u[2],nx=dy*ez-dz*ey,ny=dz*ex-dx*ez,nz=dx*ey-dy*ex,mag=hyp(nx,ny,nz)||1;return tint(c,clamp(.91+.17*(-nx*.45+ny*.8+nz*.36)/mag+(rr()-.5)*.12,.66,1.16))};
+   function facet(pts){add(pts,shade(pts),id,'rock')}
+   for(let k=1;k<rings.length;k++)for(let i=0;i<K;i++){let j=(i+1)%K,u=rings[k-1],v=rings[k];facet([u[i],v[i],v[j]]);facet([u[i],v[j],u[j]])}
+   let top=rings.at(-1),mid=P(shiftX,shiftZ,0);mid[1]=top.reduce((a,p)=>a+p[1]/K,0)+yy*.025;
+   for(let i=0;i<K;i++)facet([top[i],mid,top[(i+1)%K]]);
+   continue
+  }
   function ring(y,radX,radZ,k=16){return Array.from({length:k},(_,i)=>[radX*Math.cos(i*2*Math.PI/k),radZ*Math.sin(i*2*Math.PI/k),y]);}
   function shell(rings,col){let pts=rings.map(([y,rad])=>ring(y,a*rad,b*rad));for(let j=1;j<pts.length;j++)for(let i=0;i<16;i++){let k=(i+1)%16;face([pts[j-1][i],pts[j-1][k],pts[j][k],pts[j][i]],tint(col,.79+.21*(.5+.5*Math.cos(i*Math.PI/8))+.09*j/pts.length));}}
   if(t==='crater'){
@@ -154,11 +179,15 @@ function clip(v){let out=[],near=.045;for(let i=0;i<v.length;i++){let a=v[i],b=v
 function render(ctx,W,H,w,p,mask=false){
  let [dx,dz]=D[p.dir],rx=-dz,rz=dx,cy=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25),focus=W*.40,hor=H*.43;
  // A depth buffer, rather than painter ordering, keeps road surfaces and facades in front of the correct terrain.
- let image=ctx.createImageData(W,H),data=image.data,depth=new Float32Array(W*H),sky=rgb(w.sky),haze=rgb(w.type==='moon'?'#101523':'#e8e7d6'),land=rgb(mix(w.ground,w.type==='moon'?'#9c989a':'#e8e7d6',.27));
+ let image=ctx.createImageData(W,H),data=image.data,depth=new Float32Array(W*H),groundPixels=mask?null:new Uint8Array(W*H),sky=rgb(w.sky),haze=rgb(w.type==='moon'?'#101523':'#e8e7d6'),land=rgb(mix(w.ground,w.type==='moon'?'#9c989a':'#e8e7d6',.27));
  for(let y=0;y<H;y++){let t=clamp(y/(H*.67),0,1),c=mask?[0,0,0]:y<hor?sky.map((v,k)=>v+(haze[k]-v)*t):land;for(let x=0;x<W;x++){let i=(y*W+x)*4;data[i]=c[0];data[i+1]=c[1];data[i+2]=c[2];data[i+3]=255;}}
- function tri(a,b,c,color){let x0=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),x1=Math.min(W-1,Math.ceil(Math.max(a[0],b[0],c[0]))),y0=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),y1=Math.min(H-1,Math.ceil(Math.max(a[1],b[1],c[1])));let det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(det)<1e-7||x1<x0||y1<y0)return;let ia=1/det;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){let u=((b[1]-c[1])*(x+.5-c[0])+(c[0]-b[0])*(y+.5-c[1]))*ia,v=((c[1]-a[1])*(x+.5-c[0])+(a[0]-c[0])*(y+.5-c[1]))*ia;if(u<-.00001||v<-.00001||u+v>1.00001)continue;let z=u*a[2]+v*b[2]+(1-u-v)*c[2],k=y*W+x;if(z<=depth[k]+1e-7)continue;depth[k]=z;let i=k*4;data[i]=color[0];data[i+1]=color[1];data[i+2]=color[2];}}
- for(let o of w.faces){let dd=(o.center[0]-p.px)*dx+(o.center[2]-p.pz)*dz;if(dd<-.65)continue;let v=o.v.map(q=>[(q[0]-p.px)*rx+(q[2]-p.pz)*rz,q[1]-cy,(q[0]-p.px)*dx+(q[2]-p.pz)*dz]);if(v.every(q=>q[2]<.045))continue;v=clip(v);if(v.length<3)continue;let a=v.map(q=>[W/2+q[0]*focus/q[2],hor-q[1]*focus/q[2],1/q[2]]);if(a.every(q=>q[0]<0)||a.every(q=>q[0]>W)||a.every(q=>q[1]<0)||a.every(q=>q[1]>H))continue;let color=mask?(o.id?[(o.id*37)%251+1,(o.id*71)%251+1,(o.id*113)%251+1]:[0,0,0]):rgb(mix(o.c,w.type==='moon'?'#929099':'#d6ddd6',clamp((dd-1)*(w.type==='moon'?.004:.028),0,.25)));for(let j=1;j<a.length-1;j++)tri(a[0],a[j],a[j+1],color);}
- if(mask){for(let y=Math.ceil(hor);y<H;y++)for(let x=0;x<W;x++){let k=y*W+x;if(depth[k]===0){data[k*4]=255;data[k*4+1]=255;data[k*4+2]=255;}}}else{for(let y=0;y<H;y++)for(let x=0;x<W;x++){let k=y*W+x;if(depth[k]===0)continue;let v=((x*17+y*31+(x*y)%13)%9)-4;for(let c=0;c<3;c++)data[k*4+c]=clamp(data[k*4+c]+v,0,255);}}
+ function tri(a,b,c,color,groundKind){let x0=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0]))),x1=Math.min(W-1,Math.ceil(Math.max(a[0],b[0],c[0]))),y0=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1]))),y1=Math.min(H-1,Math.ceil(Math.max(a[1],b[1],c[1])));let det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(det)<1e-7||x1<x0||y1<y0)return;let ia=1/det;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){let u=((b[1]-c[1])*(x+.5-c[0])+(c[0]-b[0])*(y+.5-c[1]))*ia,v=((c[1]-a[1])*(x+.5-c[0])+(a[0]-c[0])*(y+.5-c[1]))*ia;if(u<-.00001||v<-.00001||u+v>1.00001)continue;let z=u*a[2]+v*b[2]+(1-u-v)*c[2],k=y*W+x;if(z<=depth[k]+1e-7)continue;depth[k]=z;if(groundPixels)groundPixels[k]=groundKind;let i=k*4;data[i]=color[0];data[i+1]=color[1];data[i+2]=color[2];}}
+ for(let o of w.faces){let dd=(o.center[0]-p.px)*dx+(o.center[2]-p.pz)*dz;if(dd<-.65)continue;let v=o.v.map(q=>[(q[0]-p.px)*rx+(q[2]-p.pz)*rz,q[1]-cy,(q[0]-p.px)*dx+(q[2]-p.pz)*dz]);if(v.every(q=>q[2]<.045))continue;v=clip(v);if(v.length<3)continue;let a=v.map(q=>[W/2+q[0]*focus/q[2],hor-q[1]*focus/q[2],1/q[2]]);if(a.every(q=>q[0]<0)||a.every(q=>q[0]>W)||a.every(q=>q[1]<0)||a.every(q=>q[1]>H))continue;let color=mask?(o.id?[(o.id*37)%251+1,(o.id*71)%251+1,(o.id*113)%251+1]:[0,0,0]):rgb(mix(o.c,w.type==='moon'?'#929099':'#d6ddd6',clamp((dd-1)*(w.type==='moon'?.004:.028),0,.25)));for(let j=1;j<a.length-1;j++)tri(a[0],a[j],a[j+1],color,o.kind==='terrain'||o.kind==='grass'?1:o.kind==='track'||o.kind==='road'?2:0);}
+ if(mask){for(let y=Math.ceil(hor);y<H;y++)for(let x=0;x<W;x++){let k=y*W+x;if(depth[k]===0){data[k*4]=255;data[k*4+1]=255;data[k*4+2]=255;}}}else{for(let y=0;y<H;y++)for(let x=0;x<W;x++){let k=y*W+x;if(depth[k]===0)continue;let v=((x*17+y*31+(x*y)%13)%9)-4;
+   if(groundPixels[k]){let d=1/depth[k],side=(x+.5-W/2)*d/focus,xx=p.px+dx*d+rx*side,zz=p.pz+dz*d+rz*side;
+    let broad=Math.sin(xx*12.3+Math.sin(zz*9.7)*1.4)*Math.cos(zz*14.1+Math.sin(xx*7.9)),grain=(Math.imul(Math.floor(xx*390),73856093)^Math.imul(Math.floor(zz*390),19349663))>>>0;
+    v+=broad*(groundPixels[k]===1?5:2)+((grain%19)-9)*Math.min(1,1.4/d);
+   }for(let c=0;c<3;c++)data[k*4+c]=clamp(data[k*4+c]+v,0,255);}}
  if(!mask&&w.type==='moon'){for(let j=0;j<42;j++){let x=Math.floor((j*91.17+23)%W),y=Math.floor((j*j*19.7+7)%(H*.42)),k=y*W+x;if(!depth[k]){let i=k*4;data[i]=data[i+1]=data[i+2]=170+j%65;}}}ctx.putImageData(image,0,0);
 }
 const thumb=document.createElement('canvas');thumb.width=100;thumb.height=60;const tc=thumb.getContext('2d',{willReadFrequently:true});

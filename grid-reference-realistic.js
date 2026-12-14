@@ -52,7 +52,7 @@ void main(){
  float detail=1.;vec3 base=vColor;
  int m=vMaterial;
  if(m==1){ // ground: grass, leaf litter, lunar dust
-  detail=.75+.34*broad+.19*mid+.10*(grain-.5);
+  uv=vPos.xz;float micro=noise(uv*470.);float fine=fbm(uv*92.);detail=.77+.24*broad+.14*mid+.20*(fine-.5)+.13*(micro-.5);
   if(uMoon<.5){base*=mix(vec3(.88,.93,.78),vec3(1.15,1.04,.83),smoothstep(.35,.72,broad)*.5);if(uForest>.5)base=mix(base,vec3(.39,.32,.23),smoothstep(.52,.8,mid)*.45);}
  }else if(m==2){detail=.87+.16*mid+.14*(grain-.5);} // asphalt or dirt
  else if(m==3){ // masonry: staggered small bricks, narrow mortar, plaster variation
@@ -88,6 +88,7 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 function material(w,f,o,n){
  if(!o){
+  if(f.kind==='terrain'||f.kind==='grass')return 1;if(f.kind==='road'||f.kind==='track'||f.kind==='paving')return 2;if(f.kind==='marking')return 0;
   if(f.c==='#626e71'||f.c==='#c8b68d'||f.c==='#aaa4a2'||f.c==='#c7c1ad')return 2;
   // Road/ground faces already carry their original colours; do not add new objects.
   const c=rgb(f.c),g=rgb(w.ground);
