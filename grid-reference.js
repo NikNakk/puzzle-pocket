@@ -230,7 +230,7 @@ function renderScene(){
  const valid=()=>active()&&serial===renderSerial&&world===w&&target===p&&viewStyle===mode;
  styleButtons();
  // Show a complete playable view immediately; upgrade in place if Three.js loads.
- render(S.getContext('2d'),720,420,w,p);
+ if(S.width!==720||S.height!==420){S.width=720;S.height=420;}render(S.getContext('2d'),720,420,w,p);
  if(mode==='classic'){status.textContent='Classic · original view';return;}
  function fallback(){
   if(!valid())return;

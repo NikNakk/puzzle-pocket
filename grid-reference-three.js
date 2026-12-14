@@ -25,7 +25,7 @@ function makeEngine(T){
  scene.add(hemi,sun,sun.target);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.bias=-.0003;sun.shadow.normalBias=.006;sun.shadow.radius=2;renderer.shadowMap.autoUpdate=false;
  const root=new T.Group();scene.add(root);
  const textures=new Map(),materials=new Map();
- let current=null,lost=false;const envs=new Map();
+ let current=null,lost=false,nearDetail=null;const envs=new Map();
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
   if(textures.has(kind))return textures.get(kind);
@@ -54,14 +54,57 @@ function makeEngine(T){
    else if(kind==='water'){v=220+20*Math.sin(x*.3+y*.07+s);h=140+50*Math.sin(x*.3+y*.07+s);}
    let tint=kind==='forestfloor'?[1.04,.95,.82]:kind==='moor'?[1.04,1.0,.87]:kind==='ground'?[.96,1.02,.87]:kind==='leaves'?[.94,1.01,.88]:[1,1,1];for(let k=0;k<3;k++){im.data[q+k]=Math.max(0,Math.min(255,v*tint[k]));bump.data[q+k]=Math.max(0,Math.min(255,h));}im.data[q+3]=bump.data[q+3]=255;
   }
-  ctx.putImageData(im,0,0);const bc=document.createElement('canvas');bc.width=bc.height=size;bc.getContext('2d').putImageData(bump,0,0);
+  ctx.putImageData(im,0,0);const bc=document.createElement('canvas');bc.width=bc.height=size;const bx=bc.getContext('2d');bx.putImageData(bump,0,0);
+  // Painted microstructure, not enlarged value noise. Keep strokes in texture space and
+  // wrap edge-crossing strokes so adjacent tiles have no seam.
+  if(fine){
+   const grassy=kind==='ground'||kind==='moor'||kind==='forestfloor',leafy=kind==='forestfloor';
+   function wrapped(x,y,r,fn){for(let dx of (x<r?[0,size]:x>size-r?[0,-size]:[0]))for(let dy of (y<r?[0,size]:y>size-r?[0,-size]:[0]))fn(x+dx,y+dy)}
+   function stroke(c,x,y,dx,dy,w,color){c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+dx*.24,y+dy*.72,x+dx,y+dy);c.lineWidth=w;c.strokeStyle=color;c.stroke()}
+   if(grassy){
+    ctx.lineCap=bx.lineCap='round';
+    for(let i=0;i<37000;i++){
+     const x=rand()*size,y=rand()*size,a=rand()*Math.PI*2,l=3+rand()*11,dx=Math.cos(a)*l,dy=Math.sin(a)*l,w=.6+rand()*1.7;
+     const shade=rand(),dry=kind==='moor'?rand()<.47:leafy?rand()<.58:rand()<.22;
+     const dark=dry?'rgba(104,87,58,.53)':'rgba(62,84,40,.50)',light=dry?'rgba(249,236,185,.70)':'rgba(211,233,158,.62)';
+     wrapped(x,y,l+4,(u,v)=>{
+      stroke(ctx,u+.8,v+.9,dx,dy,w+1.1,dark);
+      stroke(ctx,u,v,dx,dy,w,shade<.58?light:dry?'rgba(204,178,124,.74)':'rgba(131,171,85,.67)');
+      if(i%2===0)stroke(bx,u,v,dx,dy,w,'rgba(235,235,235,.70)');
+     });
+    }
+    // Leaf litter and small bare patches are particularly characteristic of woodland.
+    if(leafy)for(let i=0;i<3200;i++){
+     let x=rand()*size,y=rand()*size,a=rand()*Math.PI*2,l=3+rand()*9,w=1.2+rand()*2.4;
+     wrapped(x,y,l+2,(u,v)=>{ctx.beginPath();ctx.ellipse(u,v,l,w,a,0,Math.PI*2);ctx.fillStyle=i%3?'rgba(155,110,63,.67)':'rgba(205,164,99,.64)';ctx.fill();stroke(ctx,u-Math.cos(a)*l*.8,v-Math.sin(a)*l*.8,Math.cos(a)*l*1.6,Math.sin(a)*l*1.6,.65,'rgba(240,213,160,.55)');});
+    }
+   }else{
+    // Angular mineral fragments, granular regolith and aggregate, each with lit
+    // and shaded faces. Rock uses elongated fractures rather than grass-like fuzz.
+    const stone=kind==='rock',count=stone?12000:26000;
+    for(let i=0;i<count;i++){
+     let x=rand()*size,y=rand()*size,r=(stone?1.3:0.7)+Math.pow(rand(),2)*(stone?9:5),a=rand()*Math.PI*2;
+     let v=135+Math.floor(rand()*110),pts=Array.from({length:5},(_,j)=>{let k=a+j*Math.PI*2/5,rr=r*(.6+rand()*.65);return [Math.cos(k)*rr,Math.sin(k)*rr*(stone?.65:1)]});
+     wrapped(x,y,r*2+2,(u,z)=>{
+      const poly=(c,off=0)=>{c.beginPath();pts.forEach(([px,py],j)=>j?c.lineTo(u+px+off,z+py+off):c.moveTo(u+px+off,z+py+off));c.closePath()};
+      poly(ctx,.65);ctx.fillStyle='rgba(45,40,37,.22)';ctx.fill();poly(ctx);ctx.fillStyle='rgba('+v+','+v+','+Math.max(0,v-6)+',.57)';ctx.fill();
+      ctx.beginPath();ctx.moveTo(u+pts[0][0],z+pts[0][1]);ctx.lineTo(u+pts[1][0],z+pts[1][1]);ctx.strokeStyle='rgba(255,252,240,.38)';ctx.lineWidth=.55;ctx.stroke();
+      if(i%2===0){poly(bx);bx.fillStyle='rgba(215,215,215,.55)';bx.fill()}
+     });
+    }
+    if(stone)for(let i=0;i<350;i++){
+     let x=rand()*size,y=rand()*size,a=rand()*Math.PI*2,l=5+rand()*29,dx=Math.cos(a)*l,dy=Math.sin(a)*l;
+     wrapped(x,y,l+3,(u,v)=>{stroke(ctx,u,v,dx,dy,.6+rand()*.8,'rgba(65,60,54,.32)');stroke(bx,u,v,dx,dy,.85,'rgba(70,70,70,.60)')});
+    }
+   }
+  }
   function tex(canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(12,renderer.capabilities.getMaxAnisotropy());if(srgb)t.colorSpace=T.SRGBColorSpace;return t}
   const pair={map:tex(c,true),bumpMap:tex(bc,false)};textures.set(kind,pair);return pair;
  }
  function mat(kind){
   if(materials.has(kind))return materials.get(kind);
   const plain=kind==='plain'||kind==='glass'||kind==='metal',tx=plain?{}:texture(kind);
-  const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,...tx,roughness:kind==='glass'?.19:kind==='water'?.24:kind==='metal'?.39:kind==='solar'?.26:.9,metalness:kind==='metal'?.58:kind==='solar'?.45:kind==='glass'?.22:0,envMapIntensity:kind==='glass'?.95:kind==='metal'||kind==='solar'?.85:kind==='water'?.75:.22,bumpScale:kind==='brick'?.005:kind==='ground'||kind==='moor'||kind==='forestfloor'?.012:kind==='leaves'?.009:.006});
+  const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,...tx,roughness:kind==='glass'?.19:kind==='water'?.24:kind==='metal'?.39:kind==='solar'?.26:.9,metalness:kind==='metal'?.58:kind==='solar'?.45:kind==='glass'?.22:0,envMapIntensity:kind==='glass'?.95:kind==='metal'||kind==='solar'?.85:kind==='water'?.75:.22,bumpScale:kind==='brick'?.005:kind==='ground'||kind==='moor'||kind==='forestfloor'?.0035:kind==='rock'?.006:kind==='leaves'?.009:.004});
   materials.set(kind,m);return m;
  }
  function classify(w,f,o,n){
@@ -119,8 +162,8 @@ function makeEngine(T){
   make(leaf,lobes,new T.MeshStandardMaterial({...texture('leaves'),roughness:.94,bumpScale:.007,envMapIntensity:.2}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(.15,v.q,.24);m.scale.set(v.sx,v.sy,v.sz)});
   make(branch,branches,new T.MeshStandardMaterial({...texture('bark'),roughness:1,bumpScale:.003}), (v,m)=>{m.position.copy(v.mid);m.quaternion.copy(v.rot);m.scale.set(v.rad,v.len,v.rad)});
  }
- function smallGroundDetail(w){
-  let r=seeded(w.seed+'/microground/v2'),n=w.n,rows=[],moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
+ function smallGroundDetail(w,view=null){
+  let r=seeded(w.seed+'/microground/v3'+(view?'/'+view.px+'/'+view.pz+'/'+view.dir:'')),n=w.n,rows=[],moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
   const H=w.surfaceHeight||w.H;
   const segs=[];for(let rd of w.roads)for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1];segs.push({a,dx,dz,len:dx*dx+dz*dz||1,margin:rd.width/2+(urban?.11:.035)})}
   function clear(x,z){
@@ -129,11 +172,13 @@ function makeEngine(T){
    if(urban){let last=null;for(let a of w.surfaces)if(x>a.x0+.01&&x<a.x1-.01&&z>a.z0+.01&&z<a.z1-.01)last=a;if(!last)return false;let c=new T.Color(last.c);if(c.g<c.r*1.15)return false}
    return true;
   }
-  let count=Math.min(22000,Math.round(n*n*(urban?300:moon?95:280)));
+  let count=view?(moon?2300:10500):Math.min(22000,Math.round(n*n*(urban?300:moon?95:280)));
+  const dir=view?[[0,-1],[1,0],[0,1],[-1,0]][view.dir]:null;
   for(let i=0;i<count;i++){
-   let x=r()*n,z=r()*n,patch=.55+.28*Math.sin(x*5.1+Math.sin(z*3.3))*Math.cos(z*6.2);
+   let x,z;if(view){let d=.10+Math.sqrt(r())*1.7,side=(r()-.5)*2.2*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
+   let patch=.65+.27*Math.sin(x*5.1+Math.sin(z*3.3))*Math.cos(z*6.2);
    if(r()>patch||!clear(x,z))continue;
-   let h=moon?.008+r()*.016:forest?.017+r()*.035:.021+r()*.037;
+   let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);
    let c=moon?(r()<.5?'#827d7b':'#a39d97'):forest?(r()<.38?'#91805c':r()<.5?'#53673a':'#788344'):(r()<.25?'#a89959':r()<.5?'#7d9046':'#59773b');
    rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:new T.Color(c).multiplyScalar(.75+r()*.48)});
   }
@@ -143,19 +188,19 @@ function makeEngine(T){
   else{
    // Curved tapered blades in several orientations, with dark bases and bright tips.
    const p=[],colors=[],idx=[];
-   for(let i=0;i<5;i++){let a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,root=.08+(i%2)*.07,tip=.24+(i%3)*.08,height=.65+(i%3)*.17,offset=p.length/3;
-    for(let [dist,y,width] of [[root,0,.09],[root+.08,height*.56,.065],[tip,height,0]])for(let side of [-1,1]){p.push(dx*dist+sx*width*side,y,dz*dist+sz*width*side);let k=.55+.45*y;colors.push(k,k,k)}
+   for(let i=0;i<8;i++){let a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,root=.05+(i%3)*.045,tip=.32+(i%4)*.13,height=.56+(i%4)*.15,offset=p.length/3;
+    for(let [dist,y,width] of [[root,0,.038],[root+.10,height*.55,.030],[tip,height,0]])for(let side of [-1,1]){p.push(dx*dist+sx*width*side,y,dz*dist+sz*width*side);let k=.55+.45*y;colors.push(k,k,k)}
     idx.push(offset,offset+1,offset+2,offset+1,offset+3,offset+2,offset+2,offset+3,offset+4,offset+3,offset+5,offset+4);
    }
    geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
   }
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:!moon,roughness:1,envMapIntensity:.12}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
-  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:v.h*.70;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);
+  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
  }
 
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}
-  let groups=new Map(),ids=new Map(w.objects.map(o=>[o.id,o]));
+  nearDetail=null;let groups=new Map(),ids=new Map(w.objects.map(o=>[o.id,o]));
   for(const f of w.faces){
    const o=ids.get(f.id),col=new T.Color(f.c);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
    for(let j=1;j<f.v.length-1;j++){
@@ -185,21 +230,30 @@ function makeEngine(T){
   scene.fog=w.type==='moon'?null:new T.FogExp2(0xc0d1db,w.type==='forest'?.035:.023);
   current=w;renderer.shadowMap.needsUpdate=true;
  }
- function render(w,p){
+ function render(w,p,dst){
   if(lost||renderer.getContext().isContextLost())throw Error('Three.js context lost');
+  // Render at the actual displayed pixel density, rather than enlarging a 720px image.
+  const gl=renderer.getContext(),limit=Math.min(1920,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  const css=dst.getBoundingClientRect().width||720,dpr=Math.min(3,window.devicePixelRatio||1);
+  const W=Math.max(12,Math.floor(Math.min(limit,Math.max(720,css*dpr))/12)*12),H=W*7/12;
+  if(canvas.width!==W||canvas.height!==H)renderer.setSize(W,H,false);
   if(current!==w)build(w);
+  if(nearDetail){root.remove(nearDetail);nearDetail.geometry.dispose();nearDetail.material.dispose();nearDetail.dispose?.();}
+  nearDetail=smallGroundDetail(w,p)||null;
   let [dx,dz]=[[0,-1],[1,0],[0,1],[-1,0]][p.dir],y=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25);
   camera.position.set(p.px,y,p.pz);camera.lookAt(p.px+dx,y,p.pz+dz);camera.updateMatrixWorld();
-  renderer.render(scene,camera);const gl=renderer.getContext();if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Three.js draw failed');
+  renderer.render(scene,camera);if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Three.js draw failed');
   return canvas;
  }
  function dispose(){for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
  return {render,dispose};
 }
 function composite(dst,w,canvas){
- const c=dst.getContext('2d'),hor=420*.43;let sky=c.createLinearGradient(0,0,0,420*.67);sky.addColorStop(0,w.sky);sky.addColorStop(1,w.type==='moon'?'#101523':'#e8e7d6');c.fillStyle=sky;c.fillRect(0,0,720,420);c.fillStyle=w.ground;c.fillRect(0,hor,720,420-hor);
- if(w.type==='moon'){c.fillStyle='#d4d9df';for(let j=0;j<42;j++)c.fillRect((j*91.17+23)%720,(j*j*19.7+7)%(420*.42),1,1)}
- c.drawImage(canvas,0,0,720,420);
+ // Preserve the GPU output resolution through to the visible canvas.
+ dst.width=canvas.width;dst.height=canvas.height;
+ const c=dst.getContext('2d'),W=dst.width,H=dst.height,hor=H*.43;
+ let sky=c.createLinearGradient(0,0,0,H*.67);sky.addColorStop(0,w.sky);sky.addColorStop(1,w.type==='moon'?'#101523':'#e8e7d6');c.fillStyle=sky;c.fillRect(0,0,W,H);c.fillStyle=w.ground;c.fillRect(0,hor,W,H-hor);
+ c.drawImage(canvas,0,0);
 }
 window.GridReferenceThree={
  async render(dst,w,p,valid=()=>true){
@@ -207,7 +261,7 @@ window.GridReferenceThree={
    const T=await timeout(load(),8000);
    if(!valid())return false;
    if(!engine)engine=makeEngine(T);
-   const image=engine.render(w,p);
+   const image=engine.render(w,p,dst);
    if(!valid())return false;
    composite(dst,w,image);return true;
   }catch(e){console.warn('Grid Reference: Three.js unavailable',e);if(engine){try{engine.dispose()}catch{}engine=null}return false}
