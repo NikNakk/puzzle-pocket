@@ -38,12 +38,14 @@ jobs:
       - name: Restore photographic materials
         uses: actions/cache@v4
         with:
-          path: textures/grid-v1
-          key: grid-photo-v1-${{ hashFiles('scripts/fetch-grid-textures.py') }}
-      - name: Prepare photographic materials (optional)
-        timeout-minutes: 4
-        continue-on-error: true
-        run: python3 scripts/fetch-grid-textures.py
+          path: textures/grid-v2
+          key: grid-photo-v2-${{ hashFiles('scripts/fetch-grid-textures.py') }}
+      - name: Prepare and validate photographic materials
+        timeout-minutes: 6
+        run: |
+          python3 -m venv "$RUNNER_TEMP/grid-texture-env"
+          "$RUNNER_TEMP/grid-texture-env/bin/pip" install --disable-pip-version-check pillow
+          "$RUNNER_TEMP/grid-texture-env/bin/python" scripts/fetch-grid-textures.py
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload static website

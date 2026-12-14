@@ -37,7 +37,7 @@ function makeEngine(T){
     const tex=new T.Texture(img);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());if(part==='diff')tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;done(tex)
    }catch{done(null)}};
    img.onerror=()=>done(null);
-   img.src='./textures/grid-v1/'+kind+'-'+part+'.jpg';
+   img.src='./textures/grid-v2/'+kind+'-'+part+'.jpg';
   });
  }
  async function prepare(w){
