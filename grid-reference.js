@@ -238,9 +238,9 @@ function renderScene(){
   status.textContent='3D rendering unavailable · using Classic';
  }
  if(!window.GridReferenceThree?.render){fallback();return;}
- status.textContent='Loading Three.js · Classic view ready';
+ status.textContent='Loading 3D renderer and textures · Classic view ready';status.title='';
  Promise.resolve().then(()=>window.GridReferenceThree.render(S,w,p,valid)).then(ok=>{
-  if(!valid())return;if(ok){status.textContent=Number(S.dataset.photoMaterials)>0?'Realistic · photographic materials (Poly Haven)':'Realistic · Three.js (procedural materials)';}else fallback();
+  if(!valid())return;if(ok){const n=Number(S.dataset.photoMaterials)||0,total=Number(S.dataset.photoExpected)||0;status.textContent=n>0?'Realistic · photographic materials ('+n+'/'+total+', Poly Haven)':'Realistic · procedural materials ('+n+'/'+total+' photos; tap Realistic to retry)';status.title=S.dataset.photoErrors||'';if(!n&&S.dataset.photoErrors)status.textContent+=' · '+S.dataset.photoErrors.split('; ')[0];}else fallback();
  }).catch(()=>fallback());
 }
 for(let m of ['classic','realistic','auto'])$(m).onclick=()=>{viewStyle=m;try{localStorage.setItem(styleKey,m)}catch{}styleButtons();renderScene();};

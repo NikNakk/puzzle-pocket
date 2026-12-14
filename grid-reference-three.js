@@ -2,14 +2,14 @@
    Same triangle geometry, camera and puzzle logic; no CDN request until selected. */
 (()=>{
 'use strict';
-const URL='https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js';
+const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js';
 let library=null,pending=null,engine=null,retryAt=0;
 function load(){
  if(library)return Promise.resolve(library);
  if(pending)return pending;
  if(Date.now()<retryAt)return Promise.reject(Error('Three.js temporarily unavailable'));
  // Timeout only the caller; a late successful import can still be reused.
- pending=import(URL).then(t=>{library=t;return t}).catch(e=>{retryAt=Date.now()+15000;throw e}).finally(()=>{pending=null});
+ pending=import(THREE_URL).then(t=>{library=t;return t}).catch(e=>{retryAt=Date.now()+15000;throw e}).finally(()=>{pending=null});
  return pending;
 }
 function timeout(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Three.js download timed out')),ms)})]).finally(()=>clearTimeout(timer))}
@@ -28,32 +28,52 @@ function makeEngine(T){
  // CC0 scanned materials from Poly Haven, self-hosted in the Pages artifact.
  const photoKinds=["ground","moor","forestfloor","rock","road","asphalt","dust"];
  let disposed=false;
- function loadPhotoMap(kind,part){
-  return new Promise(resolve=>{
-   let img=new Image(),settled=false;
-   const done=(result)=>{if(settled)return;settled=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(result)};
-   const timer=setTimeout(()=>{done(null);img.src=''},6000);
-   img.onload=()=>{if(disposed||!img.naturalWidth){done(null);return}try{
-    const tex=new T.Texture(img);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());if(part==='diff')tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;done(tex)
-   }catch{done(null)}};
-   img.onerror=()=>done(null);
-   img.src='./textures/grid-v2/'+kind+'-'+part+'.jpg';
-  });
- }
- async function prepare(w){
+ // A network failure is not permanent: retry on the next view or mode selection.
+ const photoErrors=new Map();
+ let photoRevision=0,builtPhotoRevision=-1;
+ function photoWanted(w){
   const kinds=new Set([w.type==='urban'?'ground':w.type==='hills'?'moor':w.type==='forest'?'forestfloor':'dust']);
   if(w.roads.length&&w.type!=='moon')kinds.add(w.type==='urban'?'asphalt':'road');
   if(w.objects.some(o=>o.t==='rock'||o.t==='crater'))kinds.add('rock');
-  await Promise.all([...kinds].filter(k=>photoKinds.includes(k)).map(kind=>{
-   if(photoTextures.has(kind))return;
-   if(!photoPending.has(kind))photoPending.set(kind,Promise.all(['diff','nor_gl','rough'].map(part=>loadPhotoMap(kind,part))).then(([map,normalMap,roughnessMap])=>{
-    if(disposed||!map){map?.dispose();normalMap?.dispose();roughnessMap?.dispose();photoTextures.set(kind,null);return}
+  return [...kinds].filter(k=>photoKinds.includes(k));
+ }
+ async function loadPhotoMap(kind,part){
+  const key=kind+'-'+part,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+  let url;
+  try{
+   const response=await fetch(new URL('./textures/grid-v2/'+key+'.jpg?v=18',document.baseURI),{signal:controller.signal,cache:'no-cache'});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   const blob=await response.blob();
+   if(blob.size<1024||!blob.type.startsWith('image/'))throw Error('Not an image response');
+   url=URL.createObjectURL(blob);
+   const img=await new Promise((resolve,reject)=>{
+    const image=new Image(),abort=()=>{image.src='';reject(Error('Image decode timed out'))};
+    controller.signal.addEventListener('abort',abort,{once:true});
+    image.onload=()=>{controller.signal.removeEventListener('abort',abort);resolve(image)};
+    image.onerror=()=>{controller.signal.removeEventListener('abort',abort);reject(Error('JPEG decode failed'))};
+    image.src=url;
+   });
+   if(disposed||!img.naturalWidth)throw Error('Renderer disposed or image empty');
+   const tex=new T.Texture(img);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());if(part==='diff')tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;photoErrors.delete(key);return tex;
+  }catch(e){const message=controller.signal.aborted?'Download timed out after 30 seconds':String(e.message||e);photoErrors.set(key,message);console.warn('Grid Reference photo',key,message);return null}
+  finally{clearTimeout(timer);if(url)URL.revokeObjectURL(url)}
+ }
+ async function prepare(w){
+  await Promise.all(photoWanted(w).map(kind=>{
+   if(photoTextures.get(kind))return;
+   if(!photoPending.has(kind))photoPending.set(kind,(async()=>{
+    // Prioritize albedo: it is the only required map. Optional maps can fail.
+    const map=await loadPhotoMap(kind,'diff');
+    if(!map||disposed){map?.dispose();return}
+    const [normalMap,roughnessMap]=await Promise.all([loadPhotoMap(kind,'nor_gl'),loadPhotoMap(kind,'rough')]);
+    if(disposed){map.dispose();normalMap?.dispose();roughnessMap?.dispose();return}
     photoTextures.set(kind,{map,...(normalMap?{normalMap}:{}),...(roughnessMap?{roughnessMap}:{})});
-   }).catch(()=>photoTextures.set(kind,null)).finally(()=>photoPending.delete(kind)));
+    const old=materials.get(kind);if(old){materials.delete(kind);old.dispose();}
+    photoRevision++;
+   })().finally(()=>photoPending.delete(kind)));
    return photoPending.get(kind);
   }));
  }
- 
  let current=null,lost=false,nearDetail=null;const envs=new Map();
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
@@ -269,7 +289,7 @@ function makeEngine(T){
   const css=dst.getBoundingClientRect().width||720,dpr=Math.min(3,window.devicePixelRatio||1);
   const W=Math.max(12,Math.floor(Math.min(limit,Math.max(720,css*dpr))/12)*12),H=W*7/12;
   if(canvas.width!==W||canvas.height!==H)renderer.setSize(W,H,false);
-  if(current!==w)build(w);
+  if(current!==w||builtPhotoRevision!==photoRevision){build(w);builtPhotoRevision=photoRevision;}
   if(nearDetail){root.remove(nearDetail);nearDetail.geometry.dispose();nearDetail.material.dispose();nearDetail.dispose?.();}
   nearDetail=smallGroundDetail(w,p)||null;
   let [dx,dz]=[[0,-1],[1,0],[0,1],[-1,0]][p.dir],y=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25);
@@ -278,7 +298,10 @@ function makeEngine(T){
   return canvas;
  }
  function dispose(){disposed=true;for(let pair of photoTextures.values())if(pair)for(let tex of Object.values(pair))tex.dispose();for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
- return {render,dispose,prepare,photoCount:()=>new Set(root.children.filter(m=>!m.isInstancedMesh&&m.material.map&&[...photoTextures.values()].some(p=>p?.map===m.material.map)).map(m=>m.material)).size};
+ return {render,dispose,prepare,photoInfo(w){
+  const wanted=photoWanted(w),used=wanted.filter(k=>photoTextures.get(k)&&root.children.some(m=>!m.isInstancedMesh&&m.material.map===photoTextures.get(k).map));
+  return {count:used.length,total:wanted.length,errors:[...photoErrors].filter(([k])=>wanted.some(x=>k.startsWith(x+'-'))).map(([k,v])=>k+': '+v).join('; ')};
+ }};
 }
 function composite(dst,w,canvas){
  // Preserve the GPU output resolution through to the visible canvas.
@@ -296,7 +319,7 @@ window.GridReferenceThree={
    const e=engine;await e.prepare(w);if(!valid()||engine!==e)return false;
    const image=e.render(w,p,dst);
    if(!valid())return false;
-   composite(dst,w,image);dst.dataset.photoMaterials=String(e.photoCount());return true;
+   composite(dst,w,image);const info=e.photoInfo(w);dst.dataset.photoMaterials=String(info.count);dst.dataset.photoExpected=String(info.total);dst.dataset.photoErrors=info.errors;return true;
   }catch(e){console.warn('Grid Reference: Three.js unavailable',e);if(engine){try{engine.dispose()}catch{}engine=null}return false}
  }
 };

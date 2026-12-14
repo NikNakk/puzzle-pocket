@@ -55,3 +55,16 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+      - name: Verify live photographic assets
+        timeout-minutes: 3
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          base="${PAGE_URL%/}"
+          for kind in ground moor forestfloor rock road asphalt dust; do
+            file="$RUNNER_TEMP/$kind-diff.jpg"
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 25 "$base/textures/grid-v2/$kind-diff.jpg?v=18" -o "$file"
+            "$RUNNER_TEMP/grid-texture-env/bin/python" -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); assert im.format=="JPEG" and min(im.size)>=512; im.verify(); print(sys.argv[1], im.size)' "$file"
+          done
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference-three.js?v=18" | grep -F 'builtPhotoRevision' > /dev/null
