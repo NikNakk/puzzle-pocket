@@ -214,14 +214,15 @@ function makeEngine(T){
   for(let o of trees){
    const r=seeded(w.seed+'/tree-shape/v3/'+o.id),base=w.H(o.x,o.z),pine=o.t==='pine',color=new T.Color(o.c),a=o.a,b=o.b,h=o.h,phase=r()*6.283;
    const branch=(start,end,rad)=>{let d=end.clone().sub(start);if(d.lengthSq()<1e-8)return;branches.push({mid:start.clone().addScaledVector(d,.5),rot:new T.Quaternion().setFromUnitVectors(up,d.clone().normalize()),len:d.length(),rad,color:new T.Color('#795d45').multiplyScalar(.70+r()*.42)})};
+   const leanX=(r()-.5)*a*.18,leanZ=(r()-.5)*b*.18,crownWidth=.84+r()*.16;
    const tiers=pine?[[.25,.70],[.40,.65],[.55,.49],[.69,.35],[.81,.22],[.91,.09]]:[[.42,.46],[.54,.72],[.67,.75],[.79,.55],[.89,.31]];
    for(let [height,rad] of tiers){
-    const count=pine?7:6;
+    const count=pine?6+Math.floor(r()*3):5+Math.floor(r()*3);
     for(let j=0;j<count;j++){
-     const q=phase+j*6.283/count+height*3+(r()-.5)*.5,rr=rad*(.78+r()*.17),x=o.x+Math.cos(q)*a*rr,z=o.z+Math.sin(q)*b*rr,y=base+h*(height+(r()-.5)*.04),end=new T.Vector3(x,y,z);
+     const q=phase+j*6.283/count+height*3+(r()-.5)*.5,rr=rad*crownWidth*(.68+r()*.30)*(1+.11*Math.sin(q*2+phase)),x=o.x+Math.cos(q)*a*rr+leanX*height,z=o.z+Math.sin(q)*b*rr+leanZ*height,y=base+h*(height+(r()-.5)*(pine?.065:.11)),end=new T.Vector3(x,y,z);
      const start=new T.Vector3(o.x,base+h*(height-(pine?.04:.14)),o.z),mid=start.clone().lerp(end,.56);mid.y+=h*(pine?-.026:.035);
      branch(start,mid,a*(pine?.035:.065));branch(mid,end,a*(pine?.018:.032));
-     const width=pine?.18:.25,sy=pine?h*.035:h*.075;
+     const width=(pine?.18:.25)*(.77+r()*.35),sy=pine?h*(.025+r()*.018):h*(.055+r()*.040);
      clusters.push({x,y,z,sx:a*width*(.8+r()*.35),sy,sz:b*width*(.8+r()*.35),q,color:color.clone().multiplyScalar(.66+r()*.47)});
      // Individual leaf sprays/needle fans, held within the mapped crown envelope.
      for(let l=0;l<(pine?12:10);l++){
@@ -314,11 +315,139 @@ function makeEngine(T){
   rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
  }
 
+ // Render-only rock subdivision: shared-edge samples use the same world-coordinate
+ // displacement, so adjacent triangles cannot split apart. The buried skirt is untouched.
+ function rockFacets(w,f,o){
+  if(f.v.length!==3)return [f];
+  const [a,b,c]=f.v,N=3,H=w.surfaceHeight||w.H,amp=Math.min(.018,Math.max(o.a,o.b)*.07,o.h*.07),phase=o.id*2.39996,grid=[];
+  for(let j=0;j<=N;j++){
+   grid[j]=[];
+   for(let k=0;k<=N-j;k++){
+    const p=a.map((v,d)=>Math.round((v*(N-j-k)+b[d]*j+c[d]*k)/N*1e8)/1e8);
+    if((j===0&&k===0)||j===N||k===N){grid[j][k]=p;continue}
+    const [x,y,z]=p,ground=H(x,z),fade=Math.max(0,Math.min(1,(y-ground)/.045)),dx=x-o.x,dz=z-o.z,rad=Math.hypot(dx,dz)||1;
+    const layer=Math.sin(y*63+x*21-z*14+phase),grain=Math.sin(x*87+z*29+y*37+phase)*Math.cos(z*79-y*41+phase);
+    const shift=amp*(.57*layer+.43*grain)*fade;
+    // A little lateral relief as well as layered vertical fractures, bounded by the original rock.
+    grid[j][k]=[x+dx/rad*shift*.42,y+shift*.72,z+dz/rad*shift*.42];
+   }
+  }
+  const faces=[],add=(v)=>{const yy=v.reduce((sum,p)=>sum+p[1],0)/3,xx=v.reduce((sum,p)=>sum+p[0],0)/3,zz=v.reduce((sum,p)=>sum+p[2],0)/3;
+   const band=Math.sin(yy*63+xx*21-zz*14+phase),grain=Math.sin(xx*113+zz*83+phase);
+   const shade=.94+.075*band+.045*grain;
+   faces.push({...f,v,detailShade:shade});
+  };
+  for(let j=0;j<N;j++)for(let k=0;k<N-j;k++){
+   add([grid[j][k],grid[j+1][k],grid[j][k+1]]);
+   if(j+k<N-1)add([grid[j+1][k],grid[j+1][k+1],grid[j][k+1]]);
+  }
+  return faces;
+ }
+ function* visualFaces(w,ids){
+  for(let f of w.faces){const o=ids.get(f.id);if(o?.t==='rock'&&f.kind==='rock')yield* rockFacets(w,f,o);else yield f;}
+ }
+ // Individual overlapping tiles follow the actual gable planes, including the overhang.
+ // All coordinates are local to the original roof; no new tall structures.
+ function roofTileGeometry(w){
+  const positions=[],colors=[];let tiles=0,roofs=0;
+  for(let o of w.objects){
+   if(o.t!=='gable'&&o.t!=='cabin')continue;
+   const r=seeded(w.seed+'/roof-tiles/'+o.id),a=o.a+.035,b=o.b+.035,y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang),base=new T.Color(o.c).multiplyScalar(.75);
+   const P=(u,v,offset)=>[o.x+u*co-v*si,y+o.h+.20*(1-Math.abs(u)/a)+offset,o.z+u*si+v*co];
+   const tri=(a,b,c,col)=>{for(let p of [a,b,c]){positions.push(...p);colors.push(col.r,col.g,col.b)}};
+   const quad=(a,b,c,d,col)=>{tri(a,b,c,col);tri(a,c,d,col)};
+   const nr=Math.max(3,Math.ceil(a/.047)),nc=Math.max(4,Math.ceil(2*b/.049)),du=a/nr,dv=2*b/nc;
+   for(let side of [-1,1])for(let row=0;row<nr;row++){
+    // Start at the eaves; successive courses overlap the lower tile's upper edge.
+    let outer=a-row*du,inner=Math.max(0,outer-du-.008),shift=(row%2)*dv*.5;
+    for(let v=-b-shift;v<b-1e-6;v+=dv){
+     const left=Math.max(-b,v+.0008),right=Math.min(b,v+dv-.0008);if(right-left<.004)continue;
+     const mid=(left+right)/2,lift=.007,crest=.005+r()*.004,col=base.clone().multiplyScalar(.77+r()*.43);
+     const A=P(side*outer,left,lift),B=P(side*outer,mid,lift+crest),C=P(side*outer,right,lift),D=P(side*inner,left,lift-.002),E=P(side*inner,mid,lift+crest-.002),F=P(side*inner,right,lift-.002);
+     quad(A,B,E,D,col);quad(B,C,F,E,col.clone().multiplyScalar(.94));
+     quad(P(side*outer,left,.002),P(side*outer,mid,.002),B,A,col.clone().multiplyScalar(.72));
+     quad(P(side*outer,mid,.002),P(side*outer,right,.002),C,B,col.clone().multiplyScalar(.72));tiles++;
+    }
+   }
+   // Rounded ridge caps, separate from the tile courses.
+   for(let j=0;j<nc;j++){
+    const v0=-b+j*dv,v1=Math.min(b,v0+dv+.001),col=base.clone().multiplyScalar(.84+r()*.20);
+    const left=P(-.018,v0,.011),top=P(0,v0,.017),right=P(.018,v0,.011);
+    quad(left,top,P(0,v1,.017),P(-.018,v1,.011),col);quad(top,right,P(.018,v1,.011),P(0,v1,.017),col.clone().multiplyScalar(.92));
+   }
+   roofs++;
+  }
+  return {positions,colors,tiles,roofs};
+ }
+ function roofDetail(w){
+  const data=roofTileGeometry(w);if(!data.positions.length)return;
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));geo.setAttribute('color',new T.Float32BufferAttribute(data.colors,3));geo.computeVertexNormals();geo.computeBoundingSphere();
+  const material=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.91,envMapIntensity:.14}),mesh=new T.Mesh(geo,material);mesh.userData.localMaterial=true;mesh.receiveShadow=true;mesh.castShadow=true;root.add(mesh);
+ }
+ // Small habitat-specific plants and stone chips, with fixed world locations.
+ function understorySites(w){
+  if(w.type==='urban'||w.type==='moon')return [];
+  const H=w.surfaceHeight||w.H,r=seeded(w.seed+'/understory/v1'),rows=[],forest=w.type==='forest',n=w.n,segments=[];
+  for(let road of w.roads)for(let j=1;j<road.points.length;j++){
+   const a=road.points[j-1],b=road.points[j],dx=b[0]-a[0],dz=b[1]-a[1];segments.push({a,dx,dz,l:dx*dx+dz*dz||1,margin:road.width/2+.06});
+  }
+  const clear=(x,z)=>{
+   if(w.objects.some(o=>Math.hypot(x-o.x,z-o.z)<o.radius+.06))return false;
+   if(w.positions.some(p=>Math.hypot(x-p.px,z-p.pz)<.14))return false;
+   for(let s of segments){let u=Math.max(0,Math.min(1,((x-s.a[0])*s.dx+(z-s.a[1])*s.dz)/s.l));if(Math.hypot(x-s.a[0]-s.dx*u,z-s.a[1]-s.dz*u)<s.margin)return false}
+   return true;
+  };
+  const cell=.15;
+  for(let z=0;z<n;z+=cell)for(let x=0;x<n;x+=cell){
+   const X=x+r()*cell,Z=z+r()*cell;if(X>=n||Z>=n)continue;
+   const patch=.24+.22*Math.sin(X*5.3+Math.cos(Z*2.3))*Math.cos(Z*4.1);
+   if(r()>patch||!clear(X,Z))continue;
+   const choice=r(),kind=forest?(choice<.58?'fern':choice<.83?'stems':'chip'):(choice<.37?'stems':choice<.76?'heath':'chip');
+   const size=kind==='chip'?.009+r()*.015:kind==='fern'?.030+r()*.035:.025+r()*.034;
+   const color=kind==='fern'?(r()<.5?'#677c3c':'#4c703a'):kind==='heath'?(r()<.35?'#ac877f':'#777c48'):kind==='stems'?(r()<.5?'#b4a277':'#7d8b50'):(r()<.5?'#96917e':'#77746a');
+   rows.push({kind,x:X,z:Z,y:H(X,Z)-.003,size,angle:r()*Math.PI*2,color});
+  }
+  return rows;
+ }
+ function understory(w){
+  const rows=understorySites(w);if(!rows.length)return;
+  const obj=new T.Object3D();
+  // Folded leaflets along curved fronds, or branching fine stems with little seed heads.
+  function plantGeometry(kind){
+   const p=[],c=[],idx=[];
+   const leaf=(a,b,mid,width,col)=>{let k=p.length/3;const dx=b[0]-a[0],dz=b[2]-a[2],l=Math.hypot(dx,dz)||1,sx=-dz/l*width,sz=dx/l*width;
+    for(let [v,k] of [[a,.58],[[mid[0]+sx,mid[1],mid[2]+sz],.82],[b,1],[[mid[0]-sx,mid[1],mid[2]-sz],.73],[[mid[0],mid[1]+width*.45,mid[2]],.93]]){p.push(...v);c.push(col[0]*k,col[1]*k,col[2]*k);}
+    idx.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
+   };
+   const arms=kind==='fern'?6:kind==='heath'?7:5;
+   for(let j=0;j<arms;j++){
+    const a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx;
+    const center=t=>[dx*t*(kind==='fern'?.90:.36),kind==='fern'?Math.sin(t*2.05)*.77:t*.95,dz*t*(kind==='fern'?.90:.36)];
+    let last=center(0);for(let k=1;k<=6;k++){let v=center(k/6);leaf(last,v,last.map((x,i)=>(x+v[i])/2),.013,[.87,.94,.69]);last=v;}
+    for(let k=1;k<=5;k++){
+     const t=k/6,A=center(t),len=kind==='fern'?.28*Math.sin(Math.PI*t):.085*(1-t*.4);
+     for(let s of [-1,1]){const B=[A[0]+dx*.10+sx*s*len,A[1]+(kind==='fern'?.015:.09),A[2]+dz*.10+sz*s*len],M=A.map((v,i)=>(v+B[i])/2);
+      leaf(A,B,M,kind==='fern'?len*.25:.026,[.90,1,.75]);}
+    }
+    if(kind!=='fern'){const A=center(.91),B=center(1.05),M=A.map((v,i)=>(v+B[i])/2);leaf(A,B,M,.045,kind==='heath'?[1,.79,.78]:[1,.94,.70]);}
+   }
+   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(c,3));geo.setIndex(idx);geo.computeVertexNormals();return geo;
+  }
+  for(let kind of ['fern','heath','stems','chip']){
+   const items=rows.filter(r=>r.kind===kind);if(!items.length)continue;
+   const geo=kind==='chip'?new T.IcosahedronGeometry(1,0):plantGeometry(kind);
+   if(kind==='chip')geo.translate(0,.25,0);
+   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:kind!=='chip',roughness:.97,envMapIntensity:.10}),mesh=new T.InstancedMesh(geo,mat,items.length);
+   items.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.angle,0);obj.scale.set(v.size,kind==='chip'?v.size*.42:v.size,v.size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(v.color));});
+   mesh.receiveShadow=true;root.add(mesh);
+  }
+ }
+
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.map(o=>[o.id,o]));
-  for(const f of w.faces){
-   const o=ids.get(f.id),col=new T.Color(f.c);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
+  for(const f of visualFaces(w,ids)){
+   const o=ids.get(f.id),col=new T.Color(f.c).multiplyScalar(f.detailShade||1);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
    for(let j=1;j<f.v.length-1;j++){
     let a=f.v[0],b=f.v[j],c=f.v[j+1];
     if(o&&(o.t==='tree'||o.t==='pine')&&classify(w,f,o,{y:0})==='leaves'){
@@ -345,7 +474,7 @@ function makeEngine(T){
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeBoundingSphere();
    let m=new T.Mesh(geo,mat(g.kind));m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
-  foliage(w);architecturalDetail(w);contactShadows(w);smallGroundDetail(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
+  foliage(w);architecturalDetail(w);roofDetail(w);contactShadows(w);smallGroundDetail(w);understory(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=w.type==='moon'?.35:w.type==='forest'?1.05:1.25;sun.intensity=w.type==='moon'?4.1:w.type==='forest'?2.6:3.05;
