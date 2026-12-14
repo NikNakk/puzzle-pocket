@@ -240,7 +240,7 @@ function renderScene(){
  if(!window.GridReferenceThree?.render){fallback();return;}
  status.textContent='Loading Three.js · Classic view ready';
  Promise.resolve().then(()=>window.GridReferenceThree.render(S,w,p,valid)).then(ok=>{
-  if(!valid())return;if(ok){status.textContent='Realistic · Three.js';}else fallback();
+  if(!valid())return;if(ok){status.textContent=Number(S.dataset.photoMaterials)>0?'Realistic · photographic materials (Poly Haven)':'Realistic · Three.js (procedural materials)';}else fallback();
  }).catch(()=>fallback());
 }
 for(let m of ['classic','realistic','auto'])$(m).onclick=()=>{viewStyle=m;try{localStorage.setItem(styleKey,m)}catch{}styleButtons();renderScene();};

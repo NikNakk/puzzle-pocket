@@ -24,7 +24,36 @@ function makeEngine(T){
  const hemi=new T.HemisphereLight(0xd9e9ff,0x9b8c71,1.25),sun=new T.DirectionalLight(0xffedcf,3.05);
  scene.add(hemi,sun,sun.target);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);sun.shadow.bias=-.0003;sun.shadow.normalBias=.006;sun.shadow.radius=2;renderer.shadowMap.autoUpdate=false;
  const root=new T.Group();scene.add(root);
- const textures=new Map(),materials=new Map();
+ const textures=new Map(),materials=new Map(),photoTextures=new Map(),photoPending=new Map();
+ // CC0 scanned materials from Poly Haven, self-hosted in the Pages artifact.
+ const photoKinds=["ground","moor","forestfloor","rock","road","asphalt","dust"];
+ let disposed=false;
+ function loadPhotoMap(kind,part){
+  return new Promise(resolve=>{
+   let img=new Image(),settled=false;
+   const done=(result)=>{if(settled)return;settled=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(result)};
+   const timer=setTimeout(()=>{done(null);img.src=''},6000);
+   img.onload=()=>{if(disposed||!img.naturalWidth){done(null);return}try{
+    const tex=new T.Texture(img);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy());if(part==='diff')tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;done(tex)
+   }catch{done(null)}};
+   img.onerror=()=>done(null);
+   img.src='./textures/grid-v1/'+kind+'-'+part+'.jpg';
+  });
+ }
+ async function prepare(w){
+  const kinds=new Set([w.type==='urban'?'ground':w.type==='hills'?'moor':w.type==='forest'?'forestfloor':'dust']);
+  if(w.roads.length&&w.type!=='moon')kinds.add(w.type==='urban'?'asphalt':'road');
+  if(w.objects.some(o=>o.t==='rock'||o.t==='crater'))kinds.add('rock');
+  await Promise.all([...kinds].filter(k=>photoKinds.includes(k)).map(kind=>{
+   if(photoTextures.has(kind))return;
+   if(!photoPending.has(kind))photoPending.set(kind,Promise.all(['diff','nor_gl','rough'].map(part=>loadPhotoMap(kind,part))).then(([map,normalMap,roughnessMap])=>{
+    if(disposed||!map){map?.dispose();normalMap?.dispose();roughnessMap?.dispose();photoTextures.set(kind,null);return}
+    photoTextures.set(kind,{map,...(normalMap?{normalMap}:{}),...(roughnessMap?{roughnessMap}:{})});
+   }).catch(()=>photoTextures.set(kind,null)).finally(()=>photoPending.delete(kind)));
+   return photoPending.get(kind);
+  }));
+ }
+ 
  let current=null,lost=false,nearDetail=null;const envs=new Map();
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
@@ -103,14 +132,15 @@ function makeEngine(T){
  }
  function mat(kind){
   if(materials.has(kind))return materials.get(kind);
-  const plain=kind==='plain'||kind==='glass'||kind==='metal',tx=plain?{}:texture(kind);
+  const plain=kind==='plain'||kind==='glass'||kind==='metal',photo=photoTextures.get(kind),tx=photo||(plain?{}:texture(kind==='asphalt'?'road':kind));
   const m=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,...tx,roughness:kind==='glass'?.19:kind==='water'?.24:kind==='metal'?.39:kind==='solar'?.26:.9,metalness:kind==='metal'?.58:kind==='solar'?.45:kind==='glass'?.22:0,envMapIntensity:kind==='glass'?.95:kind==='metal'||kind==='solar'?.85:kind==='water'?.75:.22,bumpScale:kind==='brick'?.005:kind==='ground'||kind==='moor'||kind==='forestfloor'?.0035:kind==='rock'?.006:kind==='leaves'?.009:.004});
+  if(photo){m.normalScale.set(.85,.85);if(photo.roughnessMap)m.roughness=1;}
   materials.set(kind,m);return m;
  }
  function classify(w,f,o,n){
-  if(!o){if(f.kind==='terrain'||f.kind==='grass')return w.type==='moon'?'dust':w.type==='forest'?'forestfloor':w.type==='hills'?'moor':'ground';if(f.kind==='track'||f.kind==='road')return w.type==='moon'?'dust':'road';if(f.kind==='paving')return 'paving';if(f.kind==='marking')return 'plain';let c=new T.Color(f.c),g=new T.Color(w.ground);if(w.type==='urban'){
+  if(!o){if(f.kind==='terrain'||f.kind==='grass')return w.type==='moon'?'dust':w.type==='forest'?'forestfloor':w.type==='hills'?'moor':'ground';if(f.kind==='track'||f.kind==='road')return w.type==='moon'?'dust':w.type==='urban'?'asphalt':'road';if(f.kind==='paving')return 'paving';if(f.kind==='marking')return 'plain';let c=new T.Color(f.c),g=new T.Color(w.ground);if(w.type==='urban'){
    if(f.v.every(v=>Math.abs(v[1]-.043)<.001))return 'plain';
-   if(f.v.every(v=>Math.abs(v[1]-.028)<.001))return 'road';
+   if(f.v.every(v=>Math.abs(v[1]-.028)<.001))return 'asphalt';
    if(f.v.every(v=>Math.abs(v[1]-.012)<.001)||f.v.every(v=>Math.abs(v[1]-.004)<.001))return 'paving';
   }
   if(f.c==='#c8b68d'||f.c==='#aaa4a2')return w.type==='moon'?'dust':'road';
@@ -125,7 +155,7 @@ function makeEngine(T){
   if(['#d2c6af','#a9b9bd','#6b5143','#eee4cb','#9b8c74','#554a3b','#625345'].includes(f.c))return 'plain';
   return Math.abs(n.y)>.35?'roof':o.t==='cabin'&&w.type==='forest'?'wood':'brick';
  }
- const scales={ground:4,moor:4,forestfloor:4,dust:5,road:6,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:5,water:4,wood:5,solar:4,plain:1,metal:1,glass:1};
+ const scales={ground:4,moor:4,forestfloor:4,dust:9,road:3,asphalt:3,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:4,water:4,wood:5,solar:4,plain:1,metal:1,glass:1};
  function seeded(seed){let h=2166136261;for(let c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return ()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296}}
  function landscapeSky(w){
   const key=w.type;if(envs.has(key))return envs.get(key);
@@ -214,7 +244,9 @@ function makeEngine(T){
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
     for(let v of [a,b,c]){
-     g.p.push(...v);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);g.c.push(col.r,col.g,col.b);
+     g.p.push(...v);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
+     const shade=photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col;
+     g.c.push(shade.r,shade.g,shade.b);
      if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
     }
    }
@@ -245,8 +277,8 @@ function makeEngine(T){
   renderer.render(scene,camera);if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Three.js draw failed');
   return canvas;
  }
- function dispose(){for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
- return {render,dispose};
+ function dispose(){disposed=true;for(let pair of photoTextures.values())if(pair)for(let tex of Object.values(pair))tex.dispose();for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
+ return {render,dispose,prepare,photoCount:()=>new Set(root.children.filter(m=>!m.isInstancedMesh&&m.material.map&&[...photoTextures.values()].some(p=>p?.map===m.material.map)).map(m=>m.material)).size};
 }
 function composite(dst,w,canvas){
  // Preserve the GPU output resolution through to the visible canvas.
@@ -261,9 +293,10 @@ window.GridReferenceThree={
    const T=await timeout(load(),8000);
    if(!valid())return false;
    if(!engine)engine=makeEngine(T);
-   const image=engine.render(w,p,dst);
+   const e=engine;await e.prepare(w);if(!valid()||engine!==e)return false;
+   const image=e.render(w,p,dst);
    if(!valid())return false;
-   composite(dst,w,image);return true;
+   composite(dst,w,image);dst.dataset.photoMaterials=String(e.photoCount());return true;
   }catch(e){console.warn('Grid Reference: Three.js unavailable',e);if(engine){try{engine.dispose()}catch{}engine=null}return false}
  }
 };

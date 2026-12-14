@@ -35,6 +35,15 @@ jobs:
           node -e 'JSON.parse(require("fs").readFileSync("manifest.webmanifest","utf8"))'
           test -s icon-192.png
           test -s icon-512.png
+      - name: Restore photographic materials
+        uses: actions/cache@v4
+        with:
+          path: textures/grid-v1
+          key: grid-photo-v1-${{ hashFiles('scripts/fetch-grid-textures.py') }}
+      - name: Prepare photographic materials (optional)
+        timeout-minutes: 4
+        continue-on-error: true
+        run: python3 scripts/fetch-grid-textures.py
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload static website
