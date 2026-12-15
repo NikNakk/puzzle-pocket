@@ -293,11 +293,11 @@ function makeEngine(T){
   const dir=view?[[0,-1],[1,0],[0,1],[-1,0]][view.dir]:null;
   for(let i=0;i<count;i++){
    let x,z;if(view){let d=.10+Math.sqrt(r())*1.7,side=(r()-.5)*2.2*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
-   let patch=.65+.27*Math.sin(x*5.1+Math.sin(z*3.3))*Math.cos(z*6.2);
+   let ctx=terrainContext(w,x,z),patch=moon?.52+.30*ctx.patch:.20+.72*ctx.green;
    if(r()>patch||!clear(x,z))continue;
-   let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);
-   let c=moon?(r()<.5?'#827d7b':'#a39d97'):forest?(r()<.38?'#91805c':r()<.5?'#53673a':'#788344'):(r()<.25?'#a89959':r()<.5?'#7d9046':'#59773b');
-   rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:new T.Color(c).multiplyScalar(.75+r()*.48)});
+   let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);if(!moon)h*=.65+.40*ctx.green;
+   let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
+   rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:c.multiplyScalar(.87+r()*.30)});
   }
   if(!rows.length)return;
   let geo;
@@ -344,7 +344,7 @@ function makeEngine(T){
   return faces;
  }
  function* visualFaces(w,ids){
-  for(let f of w.faces){const o=ids.get(f.id);if(o?.t==='rock'&&f.kind==='rock')yield* rockFacets(w,f,o);else yield f;}
+  for(let f of w.faces){const o=ids.get(f.id);if(o?.t==='rock'&&f.kind==='rock')yield* rockFacets(w,f,o);else if(f.kind==='terrain')yield* terrainFacets(f);else yield f;}
  }
  // Individual overlapping tiles follow the actual gable planes, including the overhang.
  // All coordinates are local to the original roof; no new tall structures.
@@ -443,6 +443,84 @@ function makeEngine(T){
   }
  }
 
+ // The visual terrain and grass use the same deterministic coverage calculation.
+ const terrainCache=new WeakMap();
+ function smoothstep(a,b,x){let u=Math.max(0,Math.min(1,(x-a)/(b-a)));return u*u*(3-2*u)}
+ function terrainContext(w,x,z){
+  let segs=terrainCache.get(w);if(!segs){segs=[];for(let rd of w.roads)for(let j=1;j<rd.points.length;j++){let a=rd.points[j-1],b=rd.points[j],dx=b[0]-a[0],dz=b[1]-a[1];segs.push({a,dx,dz,l:dx*dx+dz*dz||1,half:rd.width/2})}terrainCache.set(w,segs)}
+  let distance=Infinity;for(let s of segs){let u=Math.max(0,Math.min(1,((x-s.a[0])*s.dx+(z-s.a[1])*s.dz)/s.l));distance=Math.min(distance,Math.hypot(x-s.a[0]-s.dx*u,z-s.a[1]-s.dz*u)-s.half)}
+  const e=.04,slope=Math.hypot(w.H(x+e,z)-w.H(x-e,z),w.H(x,z+e)-w.H(x,z-e))/(2*e),patch=.5+.27*Math.sin(x*4.1+Math.cos(z*2.7))*Math.cos(z*3.6)+.16*Math.sin(x*11.3-z*8.1);
+  const wear=1-smoothstep(.015,.16,distance),moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
+  const rock=moon?.28+.32*patch:urban?0:smoothstep(.35,.95,slope)*(.42+.4*(1-patch));
+  const green=moon?0:Math.max(0,Math.min(1,(urban?.91:forest?.64:.80)+.34*(patch-.5)-.64*wear-.52*rock));
+  return {green,wear,rock,patch,distance,slope};
+ }
+ // Refine the visual sampling without moving the actual terrain surface.
+ function terrainFacets(f){
+  if(f.v.length!==3||f.kind!=='terrain')return [f];
+  const [a,b,c]=f.v,N=3,grid=[],out=[];
+  for(let j=0;j<=N;j++){grid[j]=[];for(let k=0;k<=N-j;k++)grid[j][k]=a.map((v,d)=>(v*(N-j-k)+b[d]*j+c[d]*k)/N)}
+  const add=v=>out.push({...f,v});
+  for(let j=0;j<N;j++)for(let k=0;k<N-j;k++){add([grid[j][k],grid[j+1][k],grid[j][k+1]]);if(j+k<N-1)add([grid[j+1][k],grid[j+1][k+1],grid[j][k+1]])}return out;
+ }
+ // Continuous perimeter rings, joined to the exact rendered boundary, with no landmarks.
+ function horizonGeometry(w){
+  const n=w.n,H=w.surfaceHeight||w.H,step=w.type==='urban'?.5:.3,coords=[0];
+  for(let x=step;x<n-1e-7;x+=step)coords.push(x);coords.push(n);
+  const edge=[];
+  for(let j=0;j<coords.length-1;j++)edge.push([coords[j],0]);
+  for(let j=0;j<coords.length-1;j++)edge.push([n,coords[j]]);
+  for(let j=coords.length-1;j>0;j--)edge.push([coords[j],n]);
+  for(let j=coords.length-1;j>0;j--)edge.push([0,coords[j]]);
+  const r=seeded(w.seed+'/horizon/v1'),p1=r()*6.283,p2=r()*6.283,p3=r()*6.283,moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
+  const amplitude=moon?.72:urban?.95:forest?1.45:2.5,distances=[0,.35,.8,1.5,2.5,4,6,9,13,18,25,34,46,63,86,110],positions=[],colors=[],uv=[],indices=[];
+  const base=new T.Color(w.type==='hills'?'#87935e':forest?'#627b59':urban?'#80966b':'#8b898a'),far=new T.Color(moon?'#77757a':'#a4b7b5'),mid=n/2;
+  for(let d of distances)for(let [ex,ez] of edge){
+   const x=mid+(ex-mid)*(1+2*d/n),z=mid+(ez-mid)*(1+2*d/n),y0=H(ex,ez),fade=smoothstep(0,4,d);
+   const wave=.54*Math.sin(x*.23+z*.12+p1)+.36*Math.cos(z*.29-x*.08+p2)+.20*Math.sin(x*.48-z*.34+p3);
+   const ridge=amplitude*(.56+.50*wave)+.20*Math.sin(x*.9+z*.5+p2);
+   const y=d===0?y0:y0*(1-fade)+(ridge+(moon?-.25:.10))*fade;
+   positions.push(x,y,z);uv.push(x*.15,z*.15);
+   const tint=base.clone().multiplyScalar(.90+.12*Math.sin(x*.66+z*.43+p1)*Math.cos(z*.48+p2)).lerp(far,smoothstep(4,70,d)*.68);
+   colors.push(tint.r,tint.g,tint.b);
+  }
+  const L=edge.length;
+  for(let j=0;j<distances.length-1;j++)for(let k=0;k<L;k++){let a=j*L+k,b=j*L+(k+1)%L,c=a+L,d=b+L;indices.push(a,c,b,b,c,d)}
+  return {positions,colors,uv,indices,edgeCount:L,distances};
+ }
+ function buildHorizon(w){
+  const data=horizonGeometry(w),geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));geo.setAttribute('color',new T.Float32BufferAttribute(data.colors,3));geo.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));geo.setIndex(data.indices);geo.computeVertexNormals();
+  const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:1,envMapIntensity:.16}),mesh=new T.Mesh(geo,mat);
+  mesh.userData.localMaterial=true;root.add(mesh);
+ }
+ // Sample existing grass, soil and rock maps according to the interpolated surface mask.
+ function terrainMaterial(kind,w){
+  const m=mat(kind).clone(),photo=!!(usePhoto&&photoTextures.get(kind)),moon=w.type==='moon',forest=w.type==='forest',urban=w.type==='urban';
+  const soil=(usePhoto&&photoTextures.get('road')?.map)||texture('road').map,stone=(usePhoto&&photoTextures.get('rock')?.map)||texture('rock').map;
+  m.onBeforeCompile=shader=>{
+   shader.uniforms.grSoil={value:soil};shader.uniforms.grStone={value:stone};shader.uniforms.grPhoto={value:photo?1:0};shader.uniforms.grMoon={value:moon?1:0};shader.uniforms.grForest={value:forest?1:0};shader.uniforms.grUrban={value:urban?1:0};
+   shader.vertexShader='attribute vec3 grCover; varying vec3 vGrCover; varying vec2 vGrXZ;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGrCover=grCover; vGrXZ=position.xz;');
+   shader.fragmentShader='uniform sampler2D grSoil, grStone; uniform float grPhoto, grMoon, grForest, grUrban; varying vec3 vGrCover; varying vec2 vGrXZ;\n'+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    float grGreen=clamp(vGrCover.x,0.,1.),grWear=clamp(vGrCover.y,0.,1.),grRock=clamp(vGrCover.z,0.,1.);
+    vec3 grBase=diffuseColor.rgb;
+    float grL=dot(grBase,vec3(.2126,.7152,.0722));
+    vec3 grTarget=grL*mix(vec3(.67,1.23,.49),vec3(.57,1.29,.53),grUrban);
+    grTarget=mix(grTarget,grL*vec3(.77,1.16,.63),grForest);
+    grBase=mix(grBase,grTarget,grPhoto*grGreen*.92*(1.-grMoon));
+    vec3 grDirt=texture2D(grSoil,vGrXZ*5.).rgb;
+    float grD=dot(grDirt,vec3(.2126,.7152,.0722));
+    grDirt=mix(grDirt,grD*vec3(1.19,1.04,.77),.64*(1.-grMoon));
+    vec3 grMineral=texture2D(grStone,vGrXZ*4.).rgb;
+    grBase=mix(grBase,grDirt,grWear*.66*clamp(.65+grL*.7,0.,1.));
+    grBase=mix(grBase,grMineral,grRock*.48*(1.-grWear));
+    diffuseColor.rgb=grBase;`);
+  };
+  m.customProgramCacheKey=()=> 'grid-terrain-cover-v1';return m;
+ }
+
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.map(o=>[o.id,o]));
@@ -457,14 +535,17 @@ function makeEngine(T){
     if(n.lengthSq()<1e-14)continue;n.normalize();
     // Upward ground normals prevent inverted ground lighting. Double-sided materials handle walls.
     let flip=!o&&n.y<0;if(flip){n.negate();[b,c]=[c,b]}
-    const kind=classify(w,f,o,n),key=kind+(o?'|object':'|ground');
-    let g=groups.get(key);if(!g){g={kind,object:!!o,p:[],n:[],c:[],uv:[]};groups.set(key,g)}
+    const kind=classify(w,f,o,n),land=f.kind==='terrain'||f.kind==='grass',key=kind+(o?'|object':land?'|land':'|ground');
+    let g=groups.get(key);if(!g){g={kind,object:!!o,land,p:[],n:[],c:[],uv:[],cover:[]};groups.set(key,g)}
     const scale=scales[kind]||1;
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
     for(let v of [a,b,c]){
      g.p.push(...v);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
-     const shade=usePhoto&&photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col;
+     let shade=usePhoto&&photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col.clone();
+     if(land){const ctx=terrainContext(w,v[0],v[2]);g.cover.push(ctx.green,ctx.wear,ctx.rock);
+      if(w.type!=='moon'&&!(usePhoto&&photoTextures.get(kind))){const grass=new T.Color(w.type==='forest'?'#657d4d':w.type==='urban'?'#76974d':'#83934e'),earth=new T.Color(w.type==='forest'?'#80725b':'#a79a75');shade.lerp(earth,.24*(1-ctx.green)).lerp(grass,ctx.green*.43)}
+     }
      g.c.push(shade.r,shade.g,shade.b);
      if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
     }
@@ -472,9 +553,10 @@ function makeEngine(T){
   }
   for(let g of groups.values()){
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.computeBoundingSphere();
-   let m=new T.Mesh(geo,mat(g.kind));m.castShadow=g.object;m.receiveShadow=true;root.add(m);
+   if(g.land)geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
+   let m=new T.Mesh(geo,g.land?terrainMaterial(g.kind,w):mat(g.kind));if(g.land)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
-  foliage(w);architecturalDetail(w);roofDetail(w);contactShadows(w);smallGroundDetail(w);understory(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
+  buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);contactShadows(w);smallGroundDetail(w);understory(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=w.type==='moon'?.35:w.type==='forest'?1.05:1.25;sun.intensity=w.type==='moon'?4.1:w.type==='forest'?2.6:3.05;
