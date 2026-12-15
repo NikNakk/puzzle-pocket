@@ -311,7 +311,7 @@ function makeEngine(T){
    return true;
   }
   let count=view?(moon?2300:10500):Math.min(22000,Math.round(n*n*(urban?300:moon?95:280)));
-  const dir=view?[[0,-1],[1,0],[0,1],[-1,0]][view.dir]:null;
+  const dir=view?(Number.isInteger(view.dir)?[[0,-1],[1,0],[0,1],[-1,0]][view.dir]:[Math.sin(view.dir*Math.PI/2),-Math.cos(view.dir*Math.PI/2)]):null;
   for(let i=0;i<count;i++){
    let x,z;if(view){let d=.10+Math.sqrt(r())*1.7,side=(r()-.5)*2.2*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
    let ctx=terrainContext(w,x,z),patch=moon?.52+.30*ctx.patch:.20+.72*ctx.green;
@@ -775,7 +775,7 @@ function makeEngine(T){
   if(current!==w||builtPhoto!==usePhoto||(usePhoto&&builtPhotoRevision!==photoRevision)){build(w);builtPhotoRevision=photoRevision;builtPhoto=usePhoto;}
   if(nearDetail){root.remove(nearDetail);nearDetail.geometry.dispose();nearDetail.material.dispose();nearDetail.dispose?.();}
   nearDetail=smallGroundDetail(w,p)||null;
-  let [dx,dz]=[[0,-1],[1,0],[0,1],[-1,0]][p.dir],y=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25);
+  let [dx,dz]=Number.isInteger(p.dir)?[[0,-1],[1,0],[0,1],[-1,0]][p.dir]:[Math.sin(p.dir*Math.PI/2),-Math.cos(p.dir*Math.PI/2)],y=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25);
   camera.position.set(p.px,y,p.pz);camera.lookAt(p.px+dx,y,p.pz+dz);camera.updateMatrixWorld();
   renderWithAO(w,W,H);if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Three.js draw failed');
   return canvas;

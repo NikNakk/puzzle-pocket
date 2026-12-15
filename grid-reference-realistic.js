@@ -141,7 +141,7 @@ function makeEngine(){
   function render(w,p,dst){
    if(gl.isContextLost())throw Error('WebGL context lost');
    gl.useProgram(program);gl.bindVertexArray(vao);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);gl.depthFunc(gl.LEQUAL);
-   const forward=[[0,0,-1],[1,0,0],[0,0,1],[-1,0,0]][p.dir],right=[-forward[2],0,forward[0]];
+   const forward=Number.isInteger(p.dir)?[[0,0,-1],[1,0,0],[0,0,1],[-1,0,0]][p.dir]:[Math.sin(p.dir*Math.PI/2),0,-Math.cos(p.dir*Math.PI/2)],right=[-forward[2],0,forward[0]];
    const eye=[p.px,w.H(p.px,p.pz)+(w.type==='urban'?.23:.25),p.pz],sun=unit([-.62,.83,.43]),lr=unit(cross([0,1,0],sun)),lu=unit(cross(sun,lr));
    v('uEye',eye);v('uForward',forward);v('uRight',right);v('uCenter',[w.n/2,0,w.n/2]);v('uSun',sun);v('uLightRight',lr);v('uLightUp',lu);v('uHaze',rgb(w.type==='moon'?'#929099':'#d6ddd6'));f('uAspect',720/420);f('uExtent',w.n*1.15+3);f('uMoon',w.type==='moon'?1:0);f('uForest',w.type==='forest'?1:0);
    if(world!==w){
