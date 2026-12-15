@@ -91,4 +91,4 @@ jobs:
             curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 25 "$base/textures/grid-v2/$kind-diff.jpg?v=18" -o "$file"
             "$RUNNER_TEMP/grid-texture-env/bin/python" -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); assert im.format=="JPEG" and min(im.size)>=512; im.verify(); print(sys.argv[1], im.size)' "$file"
           done
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference-three.js?v=22" | grep -F 'woodlandBackdrop(w,data)' > /dev/null
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference-three.js?v=26" | grep -F 'auditView(w,p)' > /dev/null

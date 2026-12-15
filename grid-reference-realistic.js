@@ -87,6 +87,7 @@ const unit=v=>{let m=Math.hypot(...v)||1;return v.map(x=>x/m)};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 function material(w,f,o,n){
+ if(f.kind==='stream')return 10;if(f.kind==='streambank')return 2;if(f.kind==='wall')return 7;if(f.kind==='bridge'||f.kind==='fence')return 6;
  if(!o){
   if(f.kind==='terrain'||f.kind==='grass')return 1;if(f.kind==='road'||f.kind==='track'||f.kind==='paving')return 2;if(f.kind==='marking')return 0;
   if(f.c==='#626e71'||f.c==='#c8b68d'||f.c==='#aaa4a2'||f.c==='#c7c1ad')return 2;
