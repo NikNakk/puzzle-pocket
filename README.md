@@ -1,6 +1,8 @@
 # Puzzle Pocket
 
-A self-contained, responsive puzzle arcade with Circuit Breaker, Echo Heist and Word Exchange. No accounts, libraries, API keys, tracking or backend. The game code and 2,091 clue/word pairs are embedded in `index.html`.
+A responsive puzzle arcade with five games: Grid Reference, Circuit Breaker, Echo Heist, Word Exchange and Alibi. No accounts, API keys, tracking or backend. Each game has a new daily puzzle per difficulty (29 a day in total), an archive of previous days and an unlimited random mode.
+
+Most game code and the 2,091 Word Exchange clue/word pairs are embedded in `index.html`. Grid Reference's 3D views live in `grid-reference*.js`, with photographic textures under `textures/` (see `textures/GRID-CREDITS.md`; `scripts/fetch-grid-textures.py` downloads them).
 
 ## Play locally
 Open `index.html` in a modern browser, or use the separate single-file edition. Some phone file-preview applications do not execute JavaScript; use a full browser or host the files. Browser support for local-file storage varies.
@@ -17,11 +19,13 @@ Any static HTTPS host also works. The optional manifest and service worker are i
 Stored locally in the browser using localStorage; they are not synchronised between devices or origins. If browser storage is unavailable, the site still works in memory for the current visit. Word Exchange prefers completely unseen words before allowing repetitions; it includes POUCH as previously encountered on a fresh installation. Reset history from the Records page.
 
 ## Game rules
-- Circuit Breaker: 4×4, 5×5 or 6×6 spanning-tree circuit puzzles. Rotate to restore power without loose ends.
+- Grid Reference: Urban, Hills, Forest or Lunar landscapes on 6×6, 8×8 or 10×10 maps. Match a ground-level view (Classic, Realistic or Photographic) to a white-dot map position and compass bearing. Get three correct in a row; a wrong answer shows the correct answer and resets the streak. No time limit.
+- Circuit Breaker: Quick, Classic and Expert are 4×4, 5×5 and 6×6 spanning-tree circuits. Rotate tiles to restore power without loose ends. Master adds loops and two-channel crossovers, Grandmaster adds two isolated generators with coloured terminals, and Nightmare adds one-way diodes, fixed bridges and linked rotation groups.
 - Echo Heist: 4×4, 6×6 or 7×7. Exactly one gem per row and column, with 3×3 scanner clues validated for a unique solution. The full scanner square is tappable; Inspect mode highlights coverage separately.
 - Word Exchange: 4, 5 or 6 words; Master and Grandmaster use 2 and 3 wrong letters per row respectively. All starting and target words are five letters; letter inventories are validated. Any two letters may be swapped. Par is computed exactly for each initial board. In unusually complex intermediate positions, the hint may fall back to a valid corrective move rather than an optimal one.
+- Alibi: 3, 4 or 5 suspects, each matched to one item in three themed categories. Verified evidence is always true; a stated number of witness statements are lies (two at Master). Solve with six linked deduction grids and flag the liars. Each case is verified to have a unique solution.
 
-All levels have a time limit of 2:30–4:55. The clock starts with the first move or hint. Reset retries the same puzzle; New puzzle generates another one.
+Levels have times of 2:30–4:55 (Grid Reference is untimed). Daily and archive puzzles treat the time as a target. In random mode it is a hard limit, except for Alibi and Circuit Breaker Nightmare, where it stays a target. The clock starts with the first move or hint. Reset retries the same puzzle. Daily progress is saved and can be resumed.
 
 ## Validation
-All 11 difficulty levels were generated and solved through browser DOM controls in Chromium at a mobile viewport. A further 150 Word Exchange boards (30 per level) were generated and validated, with no repeats within each run. Echo uniqueness was checked independently for each tested level. Browser storage writes were tested using a mock because this test environment blocks direct file/URL navigation. Actual iOS installation and hosted service-worker behaviour have not been tested.
+The original 11 Circuit Breaker, Echo Heist and Word Exchange difficulty levels were generated and solved through browser DOM controls in Chromium at a mobile viewport. A further 150 Word Exchange boards (30 per level) were generated and validated, with no repeats within each run. Echo uniqueness was checked independently for each tested level. Browser storage writes were tested using a mock because this test environment blocks direct file/URL navigation. All five games have since been played extensively on iPhone.
