@@ -675,13 +675,22 @@ function makeEngine(T){
  // footprints, or aligned to mapped street edges.
  function biomeDetails(w){
   if(!w.enhanced)return;
-  const rows=[],H=w.surfaceHeight||w.H,add=(x,y,z,sx,sy,sz,ang,color,id=0)=>rows.push({x,y,z,sx,sy,sz,ang,color,id});
+  const rows=[],H=w.surfaceHeight||w.H,add=(x,y,z,sx,sy,sz,ang,color,id=0,tilt=0)=>rows.push({x,y,z,sx,sy,sz,ang,color,id,tilt});
   const r=seeded(w.seed+'/biome-detail/v1');
   if(w.type==='forest'){
    for(let o of w.objects.filter(o=>o.t==='tree'||o.t==='pine')){
-    // Exposed roots and fallen twigs remain within the tree's mapped radius.
-    for(let j=0;j<4;j++){let a=o.ang+j*1.5708+(r()-.5)*.35,d=o.a*.43,x=o.x+Math.cos(a)*d,z=o.z+Math.sin(a)*d;
-     add(x,H(x,z)+.005,z,o.a*.72,.023,.025,-a,'#79654b',o.id)}
+    // Exposed roots, kept within the tree's mapped radius: 3-5 at uneven angles, each a thick
+    // flare from the trunk and a thinner tip that slopes down into the soil, in bark colours.
+    const rr=seeded(w.seed+'/roots/v2/'+o.id),count=3+Math.floor(rr()*3),start=rr()*6.283,base=H(o.x,o.z);
+    for(let j=0;j<count;j++){
+     const a=start+(j+(rr()-.5)*.7)*6.283/count,c=Math.cos(a),sn=Math.sin(a),reach=o.a*(.45+rr()*.3),bark=new T.Color('#5a4535').multiplyScalar(.85+rr()*.3);
+     const pts=[[o.a*.06,.03],[reach*.45,.01+rr()*.006],[reach,-.01]],thick=[.026+rr()*.008,.013+rr()*.004];
+     for(let k=0;k<2;k++){
+      const [d0,y0]=pts[k],[d1,y1]=pts[k+1],dm=(d0+d1)/2,x=o.x+c*dm,z=o.z+sn*dm,g0=H(o.x+c*d0,o.z+sn*d0)-base,g1=H(o.x+c*d1,o.z+sn*d1)-base;
+      const rise=(y1+g1)-(y0+g0),run=d1-d0;
+      add(x,base+(y0+g0+y1+g1)/2,z,Math.hypot(run,rise)+thick[k]*.5,thick[k]*.8,thick[k],-a,bark,o.id,Math.atan2(rise,run));
+     }
+    }
    }
   }else if(w.type==='urban'){
    for(let rd of w.roads)for(let j=1;j<rd.points.length;j++){
@@ -713,7 +722,7 @@ function makeEngine(T){
   if(!rows.length)return;
   const geo=new T.BoxGeometry(1,1,1),mat=new T.MeshStandardMaterial({roughness:.92,envMapIntensity:.13}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
   geo.setAttribute('grInstanceId',new T.InstancedBufferAttribute(new Float32Array(rows.map(v=>v.id)),1));
-  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.ang,0);obj.scale.set(v.sx,v.sy,v.sz);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(v.color));});mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
+  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.ang,v.tilt||0);obj.scale.set(v.sx,v.sy,v.sz);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(v.color));});mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  }
 
  function build(w){
