@@ -2,7 +2,7 @@
 
 A responsive puzzle arcade with five games: Grid Reference, Circuit Breaker, Echo Heist, Word Exchange and Alibi. No accounts, API keys, tracking or backend. Each game has a new daily puzzle per difficulty (29 a day in total), an archive of previous days and an unlimited random mode.
 
-Most game code and the 2,091 Word Exchange clue/word pairs are embedded in `index.html`. Grid Reference's 3D views live in `grid-reference*.js`, with photographic textures under `textures/` (see `textures/GRID-CREDITS.md`; `scripts/fetch-grid-textures.py` downloads them).
+Most game code and the 2,091 Word Exchange clue/word pairs are embedded in `index.html`. Grid Reference's 3D views live in `grid-reference*.js`, with photographic textures under `textures/` (see `textures/GRID-CREDITS.md`; `scripts/fetch-grid-textures.py` downloads them at deploy time). Three.js r180 is served from `vendor/three/` (MIT licence) so the 3D views also work offline.
 
 ## Play locally
 Open `index.html` in a modern browser, or use the separate single-file edition. Some phone file-preview applications do not execute JavaScript; use a full browser or host the files. Browser support for local-file storage varies.

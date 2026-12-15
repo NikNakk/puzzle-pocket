@@ -123,6 +123,8 @@ function geometry(w,r){
  w.surfaceHeight=(x,z)=>{if(urban)return 0;x=clamp(x,0,n);z=clamp(z,0,n);let a=Math.min(Math.floor(x/step)*step,n),b=Math.min(Math.floor(z/step)*step,n),c=Math.min(n,a+step),d=Math.min(n,b+step),u=(x-a)/(c-a||1),v=(z-b)/(d-b||1),h=H(a,b),k=H(c,d);return u>=v?h+(H(c,b)-h)*u+(k-H(c,b))*v:h+(H(a,d)-h)*v+(k-H(a,d))*u};
  // Preserve already-issued daily maps and their validated view sequence.
  const day=w.seed.match(/^Puzzle Pocket\/grid\/v1\/(\d{4}-\d{2}-\d{2})\//)?.[1],legacyRocks=day&&day<='2026-12-14';
+ // Forest watchtowers become timber lookouts on newer maps; earlier dailies keep their validated geometry.
+ const lookout=w.type==='forest'&&(!day||day>='2026-12-17');w.lookout=lookout;
  for(let z=0;z<n;z+=step)for(let x=0;x<n;x+=step){let b=Math.min(n,x+step),d=Math.min(n,z+step),p=[ground(x,z),ground(b,z),ground(b,d),ground(x,d)],slope=H(x,z)-H(b,d),c=tint(w.ground,clamp((urban?.99:.91)+rnd(r,urban?-.015:-.08,urban?.015:.08)+slope*.35,.72,1.14));add([p[0],p[1],p[2]],c,0,'terrain');add([p[0],p[2],p[3]],tint(c,.98),0,'terrain');if(!urban)terrain.push([p[0],p[1],p[2]],[p[0],p[2],p[3]])}
  for(let a of w.surfaces){add([[a.x0,.004,a.z0],[a.x1,.004,a.z0],[a.x1,.004,a.z1],[a.x0,.004,a.z1]],a.c,0,rgb(a.c)[1]>rgb(a.c)[0]*1.08?'grass':'paving')}
  // Drape track polygons onto the *same* planar triangles as the hill terrain.
@@ -208,6 +210,29 @@ function geometry(w,r){
     for(let j=1;j<=4;j++){let d=lo+(hi-lo)*j/5;face([v(d,.025,-.002),v(d+.009,.025,-.002),v(d+.009,width,-.002),v(d,width,-.002)],'#9b8c74');}
    }
    face([[-.05,-b*1.02,0],[.05,-b*1.02,0],[.05,-b*1.02,.21],[-.05,-b*1.02,.21]],'#51483c');continue;
+  }
+  if(t==='tower'&&lookout){
+   // Four splayed legs with cross bracing, a railed platform and a small roofed cabin, on the same footprint.
+   const timber='#8a6a48',dark='#5f4630',deck='#9b8c74',base=Math.min(H(x-a,z-b),H(x+a,z-b),H(x-a,z+b),H(x+a,z+b))-.05-y,top=h*.68;
+   const beam=(p,q,wd,col)=>{let d=[q[0]-p[0],q[1]-p[1],q[2]-p[2]],L=hyp(...d)||1;d=d.map(v=>v/L);let e1=Math.abs(d[2])>.9?[1,0,0]:[d[1],-d[0],0],m=hyp(...e1)||1;e1=e1.map(v=>v/m);let e2=[d[1]*e1[2]-d[2]*e1[1],d[2]*e1[0]-d[0]*e1[2],d[0]*e1[1]-d[1]*e1[0]];
+    const c=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([s1,s2])=>[0,1,2].map(k=>(s1*e1[k]+s2*e2[k])*wd));
+    for(let i=0;i<4;i++){let j=(i+1)%4;face([[p[0]+c[i][0],p[1]+c[i][1],p[2]+c[i][2]],[p[0]+c[j][0],p[1]+c[j][1],p[2]+c[j][2]],[q[0]+c[j][0],q[1]+c[j][1],q[2]+c[j][2]],[q[0]+c[i][0],q[1]+c[i][1],q[2]+c[i][2]]],tint(col,[.92,1,.80,.86][i]))}};
+   const leg=(su,sv,k)=>{let f=1.04-.40*(k-base)/(top-base);return [su*a*f,sv*b*f,k]};
+   const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+   for(let [su,sv] of corners)beam(leg(su,sv,base),leg(su,sv,top),.022,timber);
+   for(let i=0;i<4;i++){let [u1,v1]=corners[i],[u2,v2]=corners[(i+1)%4],k1=base+(top-base)*.08,k2=top*.48,k3=top*.92;
+    beam(leg(u1,v1,k1),leg(u2,v2,k2),.011,dark);beam(leg(u2,v2,k1),leg(u1,v1,k2),.011,dark);
+    beam(leg(u1,v1,k2),leg(u2,v2,k3),.011,dark);beam(leg(u2,v2,k2),leg(u1,v1,k3),.011,dark);
+    beam(leg(u1,v1,k2),leg(u2,v2,k2),.010,dark);}
+   const pa=a*.92,pb=b*.92;box(pa,pb,.03,deck,top);
+   for(let [su,sv] of corners)beam([su*pa,sv*pb,top+.03],[su*pa,sv*pb,top+.12],.008,timber);
+   for(let i=0;i<4;i++){let [u1,v1]=corners[i],[u2,v2]=corners[(i+1)%4];beam([u1*pa,v1*pb,top+.11],[u2*pa,v2*pb,top+.11],.008,timber)}
+   const ha=a*.56,hb=b*.56,hut=.17;box(ha,hb,hut,c,top+.03);
+   for(let side=0;side<4;side++){let span=side%2?hb:ha,dep=side%2?ha:hb,wall=(u,k)=>side===0?[u,-dep-.005,k]:side===1?[dep+.005,u,k]:side===2?[u,dep+.005,k]:[-dep-.005,u,k];face([wall(-span*.7,top+.10),wall(span*.7,top+.10),wall(span*.7,top+.16),wall(-span*.7,top+.16)],'#485f70')}
+   const rt=top+.03+hut,ra=a*.78,rb=b*.78,apex=[0,0,rt+.15],eave=[[-ra,-rb,rt],[ra,-rb,rt],[ra,rb,rt],[-ra,rb,rt]];
+   for(let i=0;i<4;i++)face([eave[i],eave[(i+1)%4],apex],tint('#5d5750',[.86,1,.78,.92][i]));
+   face(eave,tint('#5d5750',.7));
+   continue;
   }
   if(t==='habitat'){box(a*.8,b*.8,.12,'#7c858f');shell([[.1,1],[.22,.94],[.34,.72],[h,.0]],c);box(.085,.08,.16,'#8b9cac',.02);continue}
   if(t==='solar'){box(.035,.035,h*.65,'#a8a6a2');face([[-a,-b,h*.65],[a,-b,h*.65],[a,b,h],[-a,b,h]],c);for(let i=1;i<5;i++){let u=-a+2*a*i/5;face([[u,-b,h*.65+.003],[u+.008,-b,h*.65+.003],[u+.008,b,h+.003],[u,b,h+.003]],'#a5bbd7')}continue}

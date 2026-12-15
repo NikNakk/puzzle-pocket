@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Fetch selected CC0 Poly Haven PBR maps for the static Pages artifact.
-No runtime requests to Poly Haven. Pillow normalizes the downloaded maps. Partial downloads
-are fine: the browser falls back per material. The Actions cache avoids
+"""Fetch selected CC0 Poly Haven PBR maps for the static Pages artifact, as 1024px WebP.
+No runtime requests to Poly Haven. Pillow normalizes and validates every map. Every map
+must succeed (the deploy fails otherwise). The Actions cache avoids
 re-downloading these assets for every deploy.
 """
 import concurrent.futures
@@ -22,9 +22,12 @@ ASSETS = {
   "asphalt": "asphalt_floor",
   "dust": "moon_dusted_01"
 }
-OUT = Path("textures/grid-v2")
+OUT = Path("textures/grid-v3")
 USER_AGENT = "PuzzlePocket/1.0 (github.com/NikNakk/puzzle-pocket)"
-MAPS = {"diff": ("2k", "1k"), "nor_gl": ("1k", "2k"), "rough": ("1k", "2k")}
+# 1K is ample for tiled ground at the view size; 2K sources downsample cleanly if 1K is missing.
+MAPS = {"diff": ("1k", "2k"), "nor_gl": ("1k", "2k"), "rough": ("1k", "2k")}
+SIZE = 1024
+QUALITY = {"diff": 80, "nor_gl": 86, "rough": 78}
 
 def get(url, max_bytes):
     with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=20) as response:
@@ -34,10 +37,15 @@ def get(url, max_bytes):
     return data
 
 def valid(path):
-    if not path.is_file():
+    """A real WebP image of the expected size, not an error page or a truncated file."""
+    if not path.is_file() or path.stat().st_size < 1024:
         return False
-    with path.open("rb") as f:
-        return f.read(3) == b"\xff\xd8\xff" and path.stat().st_size > 1024
+    try:
+        with Image.open(path) as im:
+            im.load()
+            return im.format == "WEBP" and min(im.size) >= 512
+    except Exception:
+        return False
 
 # The API uses display names such as Diffuse and Rough, while filenames
 # use diff and rough. Accept both, and support common raster encodings.
@@ -64,18 +72,19 @@ def entries(metadata, part):
 
 def convert_map(data, dest, part):
     with Image.open(BytesIO(data)) as im:
-        # Keep 2K albedo; 1K normal/roughness can reduce mobile bandwidth.
-        limit = 2048 if part == "diff" else 1024
-        im.thumbnail((limit, limit), Image.Resampling.LANCZOS)
-        im = im.convert("L" if part == "rough" else "RGB")
+        im.load()
+        im = im.convert("RGB")
+        im.thumbnail((SIZE, SIZE), Image.Resampling.LANCZOS)
         tmp = dest.with_suffix(".tmp")
-        im.save(tmp, format="JPEG", quality=91 if part == "nor_gl" else 88,
-                subsampling=0, optimize=True)
+        im.save(tmp, format="WEBP", quality=QUALITY[part], method=6)
         tmp.replace(dest)
+    if not valid(dest):
+        dest.unlink(missing_ok=True)
+        raise ValueError("converted map failed validation")
 
 def asset(job):
     kind, slug = job
-    missing = [part for part in MAPS if not valid(OUT / f"{kind}-{part}.jpg")]
+    missing = [part for part in MAPS if not valid(OUT / f"{kind}-{part}.webp")]
     if not missing:
         print(f"{kind}: cached", flush=True)
         return
@@ -85,7 +94,7 @@ def asset(job):
         print(f"::warning::{kind}: metadata unavailable: {exc}", flush=True)
         return
     for part in missing:
-        dest = OUT / f"{kind}-{part}.jpg"
+        dest = OUT / f"{kind}-{part}.webp"
         try:
             candidates = list(entries(metadata, part))
             if not candidates:
@@ -114,11 +123,13 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(asset, ASSETS.items()))
-    total = sum(valid(OUT / f"{kind}-{part}.jpg") for kind in ASSETS for part in MAPS)
-    print(f"Photographic maps ready: {total}/{len(ASSETS)*len(MAPS)}", flush=True)
-    missing_albedo = [kind for kind in ASSETS if not valid(OUT / f"{kind}-diff.jpg")]
-    if missing_albedo:
-        raise SystemExit(f"Missing photographic colour maps: {missing_albedo}")
+    total = sum(valid(OUT / f"{kind}-{part}.webp") for kind in ASSETS for part in MAPS)
+    size = sum((OUT / f"{kind}-{part}.webp").stat().st_size for kind in ASSETS for part in MAPS if valid(OUT / f"{kind}-{part}.webp"))
+    print(f"Photographic maps ready: {total}/{len(ASSETS)*len(MAPS)}, {size:,} bytes", flush=True)
+    # Every map is required: a silently missing normal map left forest floors flat.
+    missing = [f"{kind}-{part}" for kind in ASSETS for part in MAPS if not valid(OUT / f"{kind}-{part}.webp")]
+    if missing:
+        raise SystemExit(f"Missing or invalid photographic maps: {missing}")
 
 if __name__ == "__main__":
     main()

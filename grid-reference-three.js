@@ -1,8 +1,9 @@
 /* On-demand Three.js renderer for Grid Reference.
-   Same triangle geometry, camera and puzzle logic; no CDN request until selected. */
+   Same triangle geometry, camera and puzzle logic; Three.js (self-hosted) loads only when selected. */
 (()=>{
 'use strict';
-const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js';
+// Self-hosted copy of three@0.180.0 so the service worker can cache it for offline play.
+const THREE_URL=new URL('./vendor/three/three.module.min.js',document.baseURI).href;
 let library=null,pending=null,engine=null,retryAt=0;
 function load(){
  if(library)return Promise.resolve(library);
@@ -41,7 +42,7 @@ function makeEngine(T){
   const key=kind+'-'+part,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
   let url;
   try{
-   const response=await fetch(new URL('./textures/grid-v2/'+key+'.jpg?v=18',document.baseURI),{signal:controller.signal,cache:'no-cache'});
+   const response=await fetch(new URL('./textures/grid-v3/'+key+'.webp?v=1',document.baseURI),{signal:controller.signal,cache:'no-cache'});
    if(!response.ok)throw Error('HTTP '+response.status);
    const blob=await response.blob();
    if(blob.size<1024||!blob.type.startsWith('image/'))throw Error('Not an image response');
@@ -50,7 +51,7 @@ function makeEngine(T){
     const image=new Image(),abort=()=>{image.src='';reject(Error('Image decode timed out'))};
     controller.signal.addEventListener('abort',abort,{once:true});
     image.onload=()=>{controller.signal.removeEventListener('abort',abort);resolve(image)};
-    image.onerror=()=>{controller.signal.removeEventListener('abort',abort);reject(Error('JPEG decode failed'))};
+    image.onerror=()=>{controller.signal.removeEventListener('abort',abort);reject(Error('WebP decode failed'))};
     image.src=url;
    });
    if(disposed||!img.naturalWidth)throw Error('Renderer disposed or image empty');
@@ -256,7 +257,7 @@ function makeEngine(T){
  // Architectural relief stays close to the original footprint, preserving the map clues.
  function architecturalDetail(w){
   const rows=[],TINT=new T.Color('#c9c3ae'),dark=new T.Color('#635b50');
-  for(let o of w.objects.filter(o=>['flat','gable','cabin','tower'].includes(o.t))){
+  for(let o of w.objects.filter(o=>['flat','gable','cabin','tower'].includes(o.t)&&!(o.t==='tower'&&w.lookout))){
    const y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang);
    const add=(u,v,k,sx,sy,sz,col,rot=0)=>{rows.push({id:o.id,x:o.x+u*co-v*si,y:y+k,z:o.z+u*si+v*co,sx,sy,sz,ang:-o.ang+rot,color:col})};
    const col=new T.Color(o.c),trim=col.clone().lerp(TINT,.52),rowsN=Math.max(1,Math.floor(o.h/.26));
@@ -769,7 +770,8 @@ function makeEngine(T){
   if(lost||renderer.getContext().isContextLost())throw Error('Three.js context lost');
   // Render at the actual displayed pixel density, rather than enlarging a 720px image.
   const gl=renderer.getContext(),limit=Math.min(1920,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
-  const css=dst.getBoundingClientRect().width||720,dpr=Math.min(3,window.devicePixelRatio||1);
+  // Two device pixels per CSS pixel is visually indistinguishable on phones at this size and far cheaper than three.
+     const css=dst.getBoundingClientRect().width||720,dpr=Math.min(2,window.devicePixelRatio||1);
   const W=Math.max(12,Math.floor(Math.min(limit,Math.max(720,css*dpr))/12)*12),H=W*7/12;
   if(canvas.width!==W||canvas.height!==H)renderer.setSize(W,H,false);
   if(current!==w||builtPhoto!==usePhoto||(usePhoto&&builtPhotoRevision!==photoRevision)){build(w);builtPhotoRevision=photoRevision;builtPhoto=usePhoto;}

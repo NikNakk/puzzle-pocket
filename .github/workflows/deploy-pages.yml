@@ -38,11 +38,13 @@ jobs:
           node -e 'JSON.parse(require("fs").readFileSync("manifest.webmanifest","utf8"))'
           test -s icon-192.png
           test -s icon-512.png
+          test -s vendor/three/three.module.min.js
+          test -s vendor/three/three.core.min.js
       - name: Restore photographic materials
         uses: actions/cache@v4
         with:
-          path: textures/grid-v2
-          key: grid-photo-v2-${{ hashFiles('scripts/fetch-grid-textures.py') }}
+          path: textures/grid-v3
+          key: grid-photo-v3-${{ hashFiles('scripts/fetch-grid-textures.py') }}
       - name: Prepare and validate photographic materials
         timeout-minutes: 6
         run: |
@@ -86,9 +88,13 @@ jobs:
         run: |
           set -euo pipefail
           base="${PAGE_URL%/}"
+          # Every map must be a real image on the live site, not an error page saved under an image name.
           for kind in ground moor forestfloor rock road asphalt dust; do
-            file="$RUNNER_TEMP/$kind-diff.jpg"
-            curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 25 "$base/textures/grid-v2/$kind-diff.jpg?v=18" -o "$file"
-            "$RUNNER_TEMP/grid-texture-env/bin/python" -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); assert im.format=="JPEG" and min(im.size)>=512; im.verify(); print(sys.argv[1], im.size)' "$file"
+            for part in diff nor_gl rough; do
+              file="$RUNNER_TEMP/$kind-$part.webp"
+              curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 25 "$base/textures/grid-v3/$kind-$part.webp?v=1" -o "$file"
+              "$RUNNER_TEMP/grid-texture-env/bin/python" -c 'from PIL import Image; import sys; im=Image.open(sys.argv[1]); im.load(); assert im.format=="WEBP" and min(im.size)>=512; print(sys.argv[1], im.size)' "$file"
+            done
           done
-          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference-three.js?v=26" | grep -F 'auditView(w,p)' > /dev/null
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference-three.js?v=28" | grep -F 'auditView(w,p)' > /dev/null
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/vendor/three/three.module.min.js" | grep -F 'three.core.min.js' > /dev/null
