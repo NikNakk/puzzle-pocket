@@ -32,7 +32,7 @@ jobs:
       - name: Validate static site
         run: |
           test -s index.html
-          for file in grid-reference.js grid-reference-realistic.js grid-reference-three.js sw.js; do
+          for file in alibi.js grid-reference.js grid-reference-realistic.js grid-reference-three.js sw.js; do
             node --check "$file"
           done
           node -e 'JSON.parse(require("fs").readFileSync("manifest.webmanifest","utf8"))'
@@ -40,6 +40,10 @@ jobs:
           test -s icon-512.png
           test -s vendor/three/three.module.min.js
           test -s vendor/three/three.core.min.js
+      - name: Check Alibi and Grid Reference regressions
+        run: |
+          node tests/alibi.cjs
+          node tests/grid.cjs
       - name: Restore photographic materials
         uses: actions/cache@v4
         with:
@@ -98,3 +102,5 @@ jobs:
           done
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference-three.js?v=29" | grep -F 'auditView(w,p)' > /dev/null
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/vendor/three/three.module.min.js" | grep -F 'three.core.min.js' > /dev/null
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/alibi.js?v=1" | grep -F 'function generateCase' > /dev/null
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$base/grid-reference.js?v=30" | grep -F 'Side view only' > /dev/null

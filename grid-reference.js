@@ -269,7 +269,7 @@ function geometry(w,r){
   }else{
    for(let j=1;j<f.points.length;j++){let a=f.points[j-1],b=f.points[j],len=hyp(b[0]-a[0],b[1]-a[1]),N=Math.ceil(len/(f.kind==='wall'?.075:.16)),P=u=>[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];
     if(f.kind==='wall'){for(let k=0;k<N;k++){let A=P(k/N),B=P((k+.96)/N),shade=tint(color,.83+.20*((k*17+j*7)%11)/10);block(A,B,f.width,-.025,f.height*.56,shade,'wall');block(P((k+.13)/N),P(Math.min(1,(k+1.1)/N)),f.width*.78,f.height*.49,f.height*(.87+.12*(k%3)/2),tint(shade,1.04),'wall')}}
-    else{for(let k=0;k<=N;k++){let p=P(k/N);block([p[0]-.012,p[1]],[p[0]+.012,p[1]],.024,-.02,f.height,'fence')}for(let h of [.036,.078])block(a,b,.016,h,h+.017,'#87724f','fence')}
+    else{for(let k=0;k<=N;k++){let p=P(k/N);block([p[0]-.012,p[1]],[p[0]+.012,p[1]],.024,-.02,f.height,'#765a3f','fence')}for(let h of [.036,.078])block(a,b,.016,h,h+.017,'#87724f','fence')}
    }
   }
  }
@@ -297,7 +297,7 @@ function render(ctx,W,H,w,p,mask=false){
  if(!mask&&w.type==='moon'){for(let j=0;j<42;j++){let x=Math.floor((j*91.17+23)%W),y=Math.floor((j*j*19.7+7)%(H*.42)),k=y*W+x;if(!depth[k]){let i=k*4;data[i]=data[i+1]=data[i+2]=170+j%65;}}}ctx.putImageData(image,0,0);
 }
 const thumb=document.createElement('canvas');thumb.width=100;thumb.height=60;const tc=thumb.getContext('2d',{willReadFrequently:true});
-function signature(w,p){render(tc,100,60,w,p,true);let data=tc.getImageData(0,0,100,60).data,ids=new Map(w.objects.concat(w.features||[]).map(o=>[(((o.id*37)%251+1)<<16)|(((o.id*71)%251+1)<<8)|((o.id*113)%251+1),o])),counts=new Map();let blank=0;for(let i=0;i<6000;i++){if(data[i*4]===255&&data[i*4+1]===255&&data[i*4+2]===255)blank++;let o=ids.get((data[i*4]<<16)|(data[i*4+1]<<8)|data[i*4+2]);if(!o)continue;let a=counts.get(o.id)||{o,n:0,x:0};a.n++;a.x+=i%100;counts.set(o.id,a)}let all=[...counts.values()].map(a=>({key:a.o.t+'/'+a.o.c,t:a.o.t,area:a.n/6000,x:a.x/a.n/100,depth:hyp(a.o.x-p.px,a.o.z-p.pz)})),visible=all.filter(a=>a.area>=.009).sort((a,b)=>b.area-a.area),distinct=new Set(visible.map(a=>a.key));let spread=visible.length?Math.max(...visible.map(a=>a.x))-Math.min(...visible.map(a=>a.x)):0,depths=visible.map(a=>a.depth);return{...p,visible,ok:visible.length>=3&&distinct.size>=3&&visible[0].area<.32&&blank<600&&spread>.40&&Math.max(...depths)-Math.min(...depths)>.75}}
+function signature(w,p){render(tc,100,60,w,p,true);let data=tc.getImageData(0,0,100,60).data,ids=new Map(w.objects.concat(w.features||[]).map(o=>[(((o.id*37)%251+1)<<16)|(((o.id*71)%251+1)<<8)|((o.id*113)%251+1),o])),counts=new Map();let blank=0;for(let i=0;i<6000;i++){if(data[i*4]===255&&data[i*4+1]===255&&data[i*4+2]===255)blank++;let o=ids.get((data[i*4]<<16)|(data[i*4+1]<<8)|data[i*4+2]);if(!o)continue;let a=counts.get(o.id)||{o,n:0,x:0};a.n++;a.x+=i%100;counts.set(o.id,a)}let all=[...counts.values()].map(a=>({key:a.o.t+'/'+a.o.c,color:a.o.c,t:a.o.t,area:a.n/6000,x:a.x/a.n/100,depth:hyp(a.o.x-p.px,a.o.z-p.pz)})),visible=all.filter(a=>a.area>=.009).sort((a,b)=>b.area-a.area),distinct=new Set(visible.map(a=>a.key));let spread=visible.length?Math.max(...visible.map(a=>a.x))-Math.min(...visible.map(a=>a.x)):0,depths=visible.map(a=>a.depth);return{...p,visible,ok:visible.length>=3&&distinct.size>=3&&visible[0].area<.32&&blank<600&&spread>.40&&Math.max(...depths)-Math.min(...depths)>.75}}
 function contrast(a,b){let unused=b.visible.slice(),miss=0;for(let f of a.visible){let j=unused.findIndex(g=>g.key===f.key&&Math.abs(g.x-f.x)<.15&&Math.abs(Math.log((g.area+.003)/(f.area+.003)))<.85);if(j>=0)unused.splice(j,1);else if(f.area>.015)miss++}return miss}
 function verify(w,dirs=[0,1,2,3]){let views=[];for(let p of w.positions)for(let dir of dirs)views.push(signature(w,{...p,dir}));return views.filter(a=>a.ok&&views.every(b=>a===b||contrast(a,b)>=2))}
 let world,pool=[],target,selected,heading,streak=0,num=0,used=new Set(),locked=false,busy=false,daily=opts.mode!=='random',guesses=0;
@@ -308,21 +308,32 @@ const LABELS={cabin:'cabin',tower:'tower',windmill:'windmill',tree:'broadleaf tr
 const label=t=>t==='tower'&&opts.type==='forest'?'watchtower':t==='tree'&&opts.type==='urban'?'tree':LABELS[t]||t;
 if(DIRS.length===8)$('dirs').innerHTML=['↑ N','↗ NE','→ E','↘ SE','↓ S','↙ SW','← W','↖ NW'].map((t,i)=>'<button data-d="'+i/2+'">'+t+'</button>').join('');
 if(fresh){S.parentElement.querySelector('.g2-stylebar').insertAdjacentHTML('beforebegin','<div class="lookbar" id="g2-look"><button id="g2-lookl">↶ Look left</button><button id="g2-lookf">Face forward</button><button id="g2-lookr">Look right ↷</button></div>');}
-if(scored){host.querySelector('#gr2 .top .muted').textContent='Five views · up to 3 points each';host.querySelector('#gr2 details p').textContent='Choose a white dot and the direction the camera faces. Each of the five views scores up to 3 points: 2 for the right square (1 if you are one square away) and 1 for the right bearing. Looking around costs 1 point on that view. After each answer the map shows your guess and the answer. Dots are exact camera positions within their reference squares, and every view is screened so only one position and bearing match it.';}
-else if(fresh)host.querySelector('#gr2 details p').textContent+=' Look left or right if you are stuck.'+(DIRS.length===8?' Surveyor maps use eight compass bearings.':'');
+if(scored){host.querySelector('#gr2 .top .muted').textContent='Five views · up to 3 points each';host.querySelector('#gr2 details p').textContent='Choose a white dot and the direction the camera faces. Each of the five views scores up to 3 points: 2 for the right square (1 if you are one square away) and 1 for the right bearing. Looking around costs 1 point on that view. Return to Face forward before confirming your original bearing. After each answer the map shows your guess and the answer. Dots are exact camera positions within their reference squares, and every view is screened so only one position and bearing match it.';}
+else if(fresh)host.querySelector('#gr2 details p').textContent+=' Look left or right if you are stuck. Return to Face forward to answer.'+(DIRS.length===8?' Surveyor maps use eight compass bearings.':'');
+const palette={'#be7760':'terracotta','#c9b080':'ochre','#7498ad':'blue','#9b86a8':'purple','#8aa589':'green','#d4c4af':'cream','#bc946b':'tan','#8798a0':'grey','#af777e':'red'};
 function lesson(){
- // Name the landmarks that set the answer apart from the guess, and where they sit in the answer view.
- let guess=selected&&heading!==null?signature(world,{...selected,dir:heading}):null,list=target.visible.filter(f=>!guess||!guess.visible.some(g=>g.key===f.key&&Math.abs(g.x-f.x)<.15)),pickd=(list.length?list:target.visible).slice(0,2);
- if(!pickd.length)return '';
- const where=f=>f.x<.3?'on the left':f.x>.7?'on the right':'straight ahead',near=f=>f.depth<1.1?' close by':'';
- return 'From there you would see '+pickd.map(f=>'the '+label(f.t)+near(f)+' '+where(f)).join(' and ')+'.';
+ const guess=signature(world,{...selected,dir:heading});
+ const where=f=>f.x<.3?'on the left':f.x>.7?'on the right':'straight ahead';
+ const describe=f=>((palette[f.color]||'')+' '+label(f.t)).trim();
+ const missing=target.visible.filter(f=>!guess.visible.some(g=>g.key===f.key&&Math.abs(g.x-f.x)<.15));
+ const a=missing[0]||target.visible[0];
+ if(!a)return '';
+ const b=target.visible.filter(f=>f!==a).sort((u,v)=>Math.abs(v.x-a.x)-Math.abs(u.x-a.x))[0];
+ const near=f=>f.depth<1.1?' nearby':'';
+ let clue='In the forward view, look for the '+describe(a)+near(a)+' '+where(a);
+ if(!b)return clue+'.';
+ const distance=b.depth>a.depth+.6?'farther away':a.depth>b.depth+.6?'closer':'';
+ const side=b.x<a.x?'left':'right';
+ return clue+'. '+(describe(a)===describe(b)?'Another ':'The ')+describe(b)+' is '+(distance?distance+' and ':'')+'to its '+side+'.';
 }
 function scoreText(r){
  if(r.score===3)return 'Spot on: '+ref(target)+' facing '+bname(target.dir)+'. 3 points.';
  let part=r.pos===2?(r.bear?'Right square and bearing':'Right square, but the camera faced '+bname(target.dir)):(r.pos===1?'One square away':'Your square was further away')+(r.bear?', with the right bearing':'');
  return 'The answer is '+ref(target)+' facing '+bname(target.dir)+'. '+part+'. '+r.score+' point'+(r.score===1?'':'s')+(r.looked?' (one spent looking around)':'')+'. '+lesson();
 }
-function setLook(d){if(!target||locked||busy)return;look=d;if(d)looked=true;renderScene();refresh();emit();}
+function setLook(d){if(!target||locked||busy)return;look=d;if(d)looked=true;
+ $('message').textContent=d?'Side view only. Face forward to choose and confirm your bearing.':'Choose the bearing of this forward view.';
+ renderScene();refresh();emit();}
 if(fresh){$('lookl').onclick=()=>setLook(-1);$('lookr').onclick=()=>setLook(1);$('lookf').onclick=()=>setLook(0);}const active=()=>host.isConnected&&host.querySelector('#g2-map')===M;
 const PAD=30,L=460;
 function mapSymbol(ctx,o,x,z,s){ctx.save();ctx.translate(x,z);ctx.rotate(o.ang);ctx.fillStyle=o.c;ctx.strokeStyle='#384638';ctx.lineWidth=1;if(['habitat','crater','pond','antenna'].includes(o.t)){ctx.beginPath();ctx.ellipse(0,0,Math.max(2,o.a*s),Math.max(2,o.b*s),0,0,Math.PI*2);ctx.fill();ctx.stroke();if(o.t==='crater'||o.t==='habitat'){ctx.beginPath();ctx.ellipse(0,0,o.a*s*.62,o.b*s*.62,0,0,Math.PI*2);ctx.stroke()}if(o.t==='antenna'){ctx.beginPath();ctx.moveTo(-o.a*s,0);ctx.lineTo(o.a*s,0);ctx.moveTo(0,-o.b*s);ctx.lineTo(0,o.b*s);ctx.stroke()}}else if(['pine','tree','rock'].includes(o.t)){ctx.beginPath();ctx.arc(0,0,Math.max(2,o.a*s),0,Math.PI*2);ctx.fill();ctx.stroke();if(o.t==='pine'){ctx.strokeStyle='#d7e2c1';ctx.beginPath();ctx.moveTo(-o.a*s*.6,0);ctx.lineTo(o.a*s*.6,0);ctx.moveTo(0,-o.a*s*.6);ctx.lineTo(0,o.a*s*.6);ctx.stroke()}}else{ctx.fillRect(-o.a*s,-o.b*s,2*o.a*s,2*o.b*s);ctx.strokeRect(-o.a*s,-o.b*s,2*o.a*s,2*o.b*s);ctx.strokeStyle=tint(o.c,.65);ctx.beginPath();if(['cabin','gable'].includes(o.t)){ctx.moveTo(0,-o.b*s);ctx.lineTo(0,o.b*s)}else if(o.t==='windmill'){ctx.moveTo(-o.a*s*1.2,0);ctx.lineTo(o.a*s*1.2,0);ctx.moveTo(0,-o.b*s*1.2);ctx.lineTo(0,o.b*s*1.2)}else if(o.t==='solar'){for(let k=-1;k<=1;k++){ctx.moveTo(k*o.a*s*.5,-o.b*s);ctx.lineTo(k*o.a*s*.5,o.b*s)}}else if(o.t==='tower'){ctx.moveTo(-o.a*s,-o.b*s);ctx.lineTo(o.a*s,o.b*s);ctx.moveTo(-o.a*s,o.b*s);ctx.lineTo(o.a*s,-o.b*s)}else{ctx.rect(-o.a*s*.6,-o.b*s*.6,o.a*s*1.2,o.b*s*1.2)}ctx.stroke()}ctx.restore()}
@@ -349,7 +360,7 @@ function drawMap(){if(!world)return;let w=world,n=w.n,s=L/n;const P=(x,z)=>[PAD+
  if(selected){if(heading!==null)arrow(selected,heading,'#ffed9b');else{mc.strokeStyle='#ffed9b';mc.lineWidth=3;mc.strokeRect(...P(selected.x,selected.z),s,s)}}if(locked&&target)arrow(target,target.dir,'#aaf4a4');if(locked&&target&&selected&&ref(selected)!==ref(target)){mc.setLineDash([6,5]);mc.strokeStyle='#ffed9b';mc.lineWidth=2;mc.beginPath();mc.moveTo(...P(selected.px,selected.pz));mc.lineTo(...P(target.px,target.pz));mc.stroke();mc.setLineDash([])}mc.restore();mc.fillStyle='#e0e9df';mc.textAlign='center';mc.textBaseline='middle';mc.font='bold 13px system-ui';for(let i=0;i<n;i++){mc.fillText(String.fromCharCode(65+i),PAD+(i+.5)*s,14);mc.fillText(i+1,14,PAD+(i+.5)*s)}
 }
 function refresh(){ $('pips').innerHTML=scored?Array.from({length:VIEWS},(_,i)=>{let r=results[i];return '<span class="pip '+(r?r.score===3?'ok':r.score?'part':'miss':'')+'">'+(r?r.score:i+1)+'</span>'}).join(''):[0,1,2].map(i=>'<span class="pip '+(i<streak?'ok':'')+'">'+(i<streak?'✓':i+1)+'</span>').join('');$('selection').textContent=selected?ref(selected)+(heading===null?' · Choose bearing':' · Facing '+bname(heading)):'Select a white-dot location.';
- if(fresh){let bar=$('look');bar.hidden=!target||locked||(scored&&results.length>=VIEWS);let cost=scored&&!looked?' (−1)':'';$('lookl').textContent='↶ Look left'+cost;$('lookr').textContent='Look right ↷'+cost;$('lookf').disabled=!look;$('lookl').disabled=busy||look===-1;$('lookr').disabled=busy||look===1;$('view').textContent='View '+num+(scored?' of '+VIEWS:'')+(look?' · looking '+(look<0?'left':'right'):'');}$('dirs').querySelectorAll('button').forEach(b=>{b.disabled=busy||locked;b.classList.toggle('active',heading===Number(b.dataset.d))});$('confirm').disabled=busy||locked||!selected||heading===null;$('confirm').hidden=locked;$('next').hidden=!locked;$('next').textContent=scored?(results.length>=VIEWS?'Done →':'Next view →'):streak===3?'New map →':'Next view →';drawMap()}
+ if(fresh){let bar=$('look');bar.hidden=!target||locked||(scored&&results.length>=VIEWS);let cost=scored&&!looked?' (−1)':'';$('lookl').textContent='↶ Look left'+cost;$('lookr').textContent='Look right ↷'+cost;$('lookf').disabled=!look;$('lookl').disabled=busy||look===-1;$('lookr').disabled=busy||look===1;$('view').textContent='View '+num+(scored?' of '+VIEWS:'')+(look?' · looking '+(look<0?'left':'right'):'');}$('dirs').querySelectorAll('button').forEach(b=>{b.disabled=busy||locked||!!look;b.classList.toggle('active',heading===Number(b.dataset.d))});$('confirm').disabled=busy||locked||!!look||!selected||heading===null;$('confirm').hidden=locked;$('next').hidden=!locked;$('next').textContent=scored?(results.length>=VIEWS?'Done →':'Next view →'):streak===3?'New map →':'Next view →';drawMap()}
 
 const styleKey='puzzle-pocket-grid-view-mode';
 let viewStyle='realistic';
@@ -386,27 +397,35 @@ function next(){let choices=pool.filter(p=>!used.has(ref(p)+'/'+p.dir)&&(!target
   choices=choices.slice().sort((a,b)=>ease(b)-ease(a)||(key(a)<key(b)?-1:1));const k=Math.max(3,Math.ceil(choices.length*.6));choices=tier===0?choices.slice(0,k):choices.slice(-k);
  }
  target=pick(rng(world.seed+'/view/'+num),choices);used.add(ref(target)+'/'+target.dir);num++;locked=false;selected=null;heading=null;look=0;looked=false;renderScene();$('view').textContent='View '+num;$('message').textContent='Identify the location and direction using the visible landmarks.';refresh();emit()}
-function emit(){if(!active()||!target)return;opts.onProgress?.({num,streak,guesses,locked,selected:selected?ref(selected):null,heading,target:ref(target)+'/'+target.dir,used:[...used],...(fresh?{looked,results,scored,done:scored&&results.length>=VIEWS,score:results.reduce((a,r)=>a+r.score,0),looks:results.filter(r=>r.looked).length+(looked&&!locked?1:0)}:{})});}
+function emit(){if(!active()||!target)return;opts.onProgress?.({num,streak,guesses,locked,selected:selected?ref(selected):null,heading,target:ref(target)+'/'+target.dir,used:[...used],...(fresh?{look,looked,results,scored,done:scored&&results.length>=VIEWS,score:results.reduce((a,r)=>a+r.score,0),looks:results.filter(r=>r.looked).length+(looked&&!locked?1:0)}:{})});}
 function newMap(){
  if(busy||!active())return;busy=true;locked=false;selected=null;heading=null;target=null;num=streak=guesses=0;used.clear();results=[];look=0;looked=false;
  let n=opts.n,type=opts.type,seed=opts.seed;
  $('meta').textContent='Generating and checking viewpoints…';$('message').textContent='';refresh();
  setTimeout(()=>{if(!active())return;try{
-  pool=[];let best=null;for(let k=0;k<18;k++){let w=makeWorld(type,n,seed+'/'+type+'/'+n+'/'+k),v=verify(w,DIRS),refs=new Set(v.map(ref)).size;
-   // Newer maps need enough distinct views for five questions without repeats; otherwise keep the best map found.
-   if(refs>=4&&(!fresh||(v.length>=10&&refs>=6))){world=w;pool=v;break}if(refs>=4&&(!best||v.length>best.v.length))best={w,v};}
+  // Keep issued maps stable. On scored maps, never trade a fifth square
+  // for more bearings on the same four squares.
+  pool=[];let best=null;
+  for(let k=0;k<(scored?72:18);k++){
+   const w=makeWorld(type,n,seed+'/'+type+'/'+n+'/'+k),v=verify(w,DIRS),refs=new Set(v.map(ref)).size;
+   if(refs>=(scored?VIEWS:4)){
+    if(!fresh||(v.length>=10&&refs>=6)){world=w;pool=v;break;}
+    if(!best||refs>best.refs||(refs===best.refs&&v.length>best.v.length))best={w,v,refs};
+   }
+   if(best&&k>=17)break;
+  }
   if(!pool.length&&best){world=best.w;pool=best.v}
   if(!pool.length)throw Error('No suitable map');
   $('meta').textContent=n+' × '+n+' · '+pool.length+' checked views';pictorialLegend(world);busy=false;
   let p=opts.progress;
-  if(p&&p.target){let saved=pool.find(v=>ref(v)+'/'+v.dir===p.target);if(saved){target=saved;num=p.num;streak=p.streak;guesses=p.guesses||0;locked=p.locked;used=new Set(p.used||[]);selected=world.positions.find(v=>ref(v)===p.selected)||null;heading=p.heading??null;if(fresh){results=p.results||[];looked=!!p.looked;}renderScene();$('view').textContent='View '+num;$('message').textContent=scored&&results.length>=VIEWS?'All five views done · '+results.reduce((a,r)=>a+r.score,0)+' of '+3*VIEWS+' points.':streak===3?'Three in a row! Map mastered.':locked?'Answer: '+ref(target)+' facing '+bname(target.dir)+'.':'Resume your search.';refresh();return;}}
+  if(p&&p.target){let saved=pool.find(v=>ref(v)+'/'+v.dir===p.target);if(saved){target=saved;num=p.num;streak=p.streak;guesses=p.guesses||0;locked=p.locked;used=new Set(p.used||[]);selected=world.positions.find(v=>ref(v)===p.selected)||null;heading=p.heading??null;if(fresh){results=p.results||[];looked=!!p.looked;look=locked?0:p.look||0;}renderScene();$('view').textContent='View '+num;$('message').textContent=scored&&results.length>=VIEWS?'All five views done · '+results.reduce((a,r)=>a+r.score,0)+' of '+3*VIEWS+' points.':streak===3?'Three in a row! Map mastered.':locked?'Answer: '+ref(target)+' facing '+bname(target.dir)+'.':look?'Side view only. Face forward to choose and confirm your bearing.':'Resume your search.';refresh();return;}}
   next();
  }catch(e){busy=false;world=null;$('meta').textContent='No map passed the checks.';$('message').textContent='Return to challenge selection and try another map.';refresh();opts.onError?.(String(e));}},30);
 }
-M.onclick=e=>{if(!world||locked||busy)return;let r=M.getBoundingClientRect(),x=Math.floor(((e.clientX-r.left)*520/r.width-PAD)/L*world.n),z=Math.floor(((e.clientY-r.top)*520/r.height-PAD)/L*world.n),p=world.positions.find(p=>p.x===x&&p.z===z);if(!p){$('message').textContent='Choose a white-dot square.';return}selected=p;refresh();emit()};$('dirs').querySelectorAll('button').forEach(b=>b.onclick=()=>{heading=Number(b.dataset.d);refresh();emit()});$('confirm').onclick=()=>{if(!target||!selected||heading===null||locked)return;locked=true;guesses++;let ok=ref(selected)===ref(target)&&heading===target.dir,wasLooking=look;look=0;
+M.onclick=e=>{if(!world||locked||busy)return;let r=M.getBoundingClientRect(),x=Math.floor(((e.clientX-r.left)*520/r.width-PAD)/L*world.n),z=Math.floor(((e.clientY-r.top)*520/r.height-PAD)/L*world.n),p=world.positions.find(p=>p.x===x&&p.z===z);if(!p){$('message').textContent='Choose a white-dot square.';return}selected=p;refresh();emit()};$('dirs').querySelectorAll('button').forEach(b=>b.onclick=()=>{heading=Number(b.dataset.d);refresh();emit()});$('confirm').onclick=()=>{if(!target||!selected||heading===null||locked||look)return;locked=true;guesses++;let ok=ref(selected)===ref(target)&&heading===target.dir;
  if(scored){let pos=ref(selected)===ref(target)?2:Math.max(Math.abs(selected.x-target.x),Math.abs(selected.z-target.z))<=1?1:0,bear=heading===target.dir?1:0,r={score:Math.max(0,pos+bear-(looked?1:0)),pos,bear,looked};results.push(r);$('message').textContent=scoreText(r)+(results.length>=VIEWS?' Final score: '+results.reduce((a,q)=>a+q.score,0)+' of '+3*VIEWS+'.':'');}
  else{streak=ok?streak+1:0;$('message').textContent=ok?(streak===3?'Three in a row! Map mastered.':'Correct — '+streak+' of 3.'):'The answer is '+ref(target)+' facing '+bname(target.dir)+'. Streak reset.'+(fresh?' '+lesson():'');}
- if(wasLooking)renderScene();refresh();emit()};$('next').onclick=()=>streak===3||(scored&&results.length>=VIEWS)?opts.onNext?.():next();
+ refresh();emit()};$('next').onclick=()=>streak===3||(scored&&results.length>=VIEWS)?opts.onNext?.():next();
 newMap();
 })();
 
