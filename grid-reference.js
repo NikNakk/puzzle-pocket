@@ -64,7 +64,32 @@ function makeWorld(type,n,seed){
  };
  const baseHeight=(x,z)=>urban?0:peaks.reduce((v,[a,b,h,s])=>v+h*Math.exp(-((x-a)**2+(z-b)**2)/(2*s*s))*(moon?.32:forest?(woodland?.14:.32):upland?1.32:1),.065*Math.sin(x*2+z)*Math.cos(z*1.3)*(moon?.6:1))+craters.reduce((v,c)=>{let d=hyp(x-c.x,z-c.z)/c.rad;return v-.20*Math.exp(-d*d*4)+.12*Math.exp(-((d-.82)**2)*24)},0);const H=enhanced&&!urban?(x,z)=>baseHeight(x,z)+landform(x,z):baseHeight;world.H=H;
  function road(points,width,kind){world.roads.push({points,width,kind});}
- const xs=[],zs=[];if(urban){
+ // Subdivide the land between through streets independently. Road ends
+ // meet the centreline of the next through street, never a building.
+ const xs=[],zs=[],plots=[];
+ if(urban&&districts){
+  world.districts=true;
+  const turn=r()<.5,point=(u,v)=>turn?[v,u]:[u,v];
+  const lines=()=>{
+   const a=[];
+   for(let i=r()<.35?0:1;i<n;i+=r()<.43?3:2)a.push(i+.5+rnd(r,-.10,.10));
+   return a;
+  };
+  const spine=lines(),edges=[0,...spine,n],cross=lines();
+  for(const u of spine)road([point(u,0),point(u,n)],.40,'street');
+  for(let i=1;i<edges.length;i++){
+   const lo=edges[i-1],hi=edges[i];
+   // Occasionally align neighbouring side streets into a crossroads.
+   const side=i===1||i>2&&r()<.35?cross:lines();
+   let start=.04;
+   for(const v of [...side,n]){
+    if(v<n)road([point(lo,v),point(hi,v)],.32,'street');
+    const a=point(lo?lo+.28:.04,start),b=point(hi===n?n-.04:hi-.28,v===n?n-.04:v-.24);
+    plots.push([a[0],b[0],a[1],b[1]]);
+    start=v+.24;
+   }
+  }
+ }else if(urban){
  for(let i=1;i<n;i+=2)xs.push(i+.5+rnd(r,-.12,.12));for(let i=1;i<n;i+=2)zs.push(i+.5+rnd(r,-.12,.12));
  for(let x of xs)road([[x,0],[x,n]],.36,'street');for(let z of zs)road([[0,z],[n,z]],.40,'street');
  }else{let pts=[];let shift=rnd(r,-.6,.6);for(let i=0;i<=n*4;i++){let x=i/4;pts.push([x,n*.48+shift+.8*Math.sin(x*.8+.3)])}road(pts,.22,'track');let pts2=[];for(let i=0;i<=n*4;i++){let z=i/4;pts2.push([n*.58+.65*Math.sin(z*.65+1),z])}road(pts2,.18,'track')}
@@ -76,18 +101,27 @@ function makeWorld(type,n,seed){
   let X=blocks(xs,.26),Z=blocks(zs,.28);
   function surface(x0,z0,x1,z1,c){if(x1>x0&&z1>z0)world.surfaces.push({x0,z0,x1,z1,c})}
   function object(x,z,t,a,b,h,c,ang=0){world.objects.push({id:world.objects.length+1,x,z,t,a,b,h,c,ang,radius:hyp(a,b)})}
-  for(let [x0,x1] of X)for(let [z0,z1] of Z){
+  if(!districts)for(const x of X)for(const z of Z)plots.push([...x,...z]);
+  for(const [x0,x1,z0,z1] of plots){
    let bw=x1-x0,bh=z1-z0;if(bw<.40||bh<.40)continue;
-   if(bw>.85&&bh>.85&&r()<.08){surface(x0+.03,z0+.03,x1-.03,z1-.03,'#849b69');object((x0+x1)/2,(z0+z1)/2,'tree',.18,.18,rnd(r,.50,.72),'#547e48');continue}
+   if(bw>.85&&bh>.85&&r()<(districts?.14:.08)){surface(x0+.03,z0+.03,x1-.03,z1-.03,'#849b69');object((x0+x1)/2,(z0+z1)/2,'tree',.18,.18,rnd(r,.50,.72),'#547e48');continue}
    surface(x0,z0,x1,z1,pick(r,['#c5bca9','#c2bbae','#b9b4aa']));
    let flip=bw<bh&&r()<.75,span=flip?bh:bw,depth=flip?bw:bh;
    let count=Math.max(1,Math.round(span/rnd(r,.50,.72))),rows=depth>1.23?2:1;
+   const terrace=districts&&count>1&&r()<.34,brick=terrace&&pick(r,colors);
    let pitch=span/count,outer=.045,inner=.08;
    for(let row=0;row<rows;row++)for(let j=0;j<count;j++){
     let u=(j+.5)*pitch,ha=Math.max(.11,pitch/2-outer),band=depth/rows,hd=Math.min(.43,(band-outer-inner)/2),v=row*band+band/2;if(hd<.12)continue;
     if(count>1&&r()<.065){if(r()<.45){let xx=flip?x0+v:x0+u,zz=flip?z0+u:z0+v;surface(xx-.13,zz-.13,xx+.13,zz+.13,'#879c70');object(xx,zz,'tree',.115,.115,.55,'#527c49')}continue}
     let x=flip?x0+v:x0+u,z=flip?z0+u:z0+v,t=pick(r,['gable','flat','flat','gable','flat','tower']);if(t==='tower'&&r()<.7)t='flat';let h=t==='tower'?rnd(r,.88,1.23):pick(r,[.39,.52,.66,.78])+rnd(r,-.04,.04);
-    object(x,z,t,ha,hd,h,pick(r,colors),flip?Math.PI/2:0);
+    if(terrace){t='gable';h=.48+rnd(r,-.02,.02)}
+    object(x,z,t,ha,hd,h,brick||pick(r,colors),flip?Math.PI/2:0);
+    // Keep the roof class and footprint. The front also gets a map symbol.
+    if(districts&&t==='flat'&&world.objects.length%4!==0){
+     const building=world.objects.at(-1);
+     if(h>.60)building.front='apartments';
+     else if(ha>.18)building.front='shop';
+    }
    }
   }
  }
@@ -244,7 +278,26 @@ function geometry(w,r){
   // Visible masonry bands, recessed window frames and a door on each street-facing facade.
   let rows=Math.max(1,Math.floor(h/.26));for(let side=0;side<4;side++){let span=side%2?b:a,dep=side%2?a:b;const wall=(u,k,off=.004)=>side===0?[u,-dep-off,k]:side===1?[dep+off,u,k]:side===2?[u,dep+off,k]:[-dep-off,u,k];let rect=(u,v,k,l,col,off=.005)=>face([wall(u,k,off),wall(v,k,off),wall(v,l,off),wall(u,l,off)],col);
    for(let j=1;j<rows*2+1;j++){let k=h*j/(rows*2+1);rect(-span,span,k,k+.004,tint(c,.90))}
-   for(let j=0;j<rows;j++)for(let m of [-1,1]){let u=m*span*.48,k=.11+j*(h-.12)/rows,ww=span*.22,hh=Math.min(.13,h*.24);rect(u-ww,u+ww,k,k+hh,'#d2c6af',.007);rect(u-ww+.012,u+ww-.012,k+.013,k+hh-.012,'#485f70',.009);rect(u-.004,u+.004,k+.01,k+hh-.01,'#a9b9bd',.011)}
+   const shop=o.front==='shop'&&side%2===0;
+   if(shop){
+    for(const sign of [-1,1]){
+     const u=sign*span*.54;
+     rect(u-span*.3,u+span*.3,.046,.225,'#485f70',.009);
+     rect(u-.005,u+.005,.046,.225,'#a9b9bd',.012);
+    }
+    for(let i=0;i<7;i++){
+     const u=(i-3.5)*span*.24,v=u+span*.24;
+     face([wall(u,.284,.011),wall(v,.284,.011),wall(v,.245,.068),wall(u,.245,.068)],i%2?'#eee4cb':c);
+    }
+   }
+   if(o.front==='apartments'&&side%2===0)for(let j=1;j<rows;j++){
+    const y=.09+j*(h-.12)/rows,u=.79*span;
+    face([wall(-u,y),wall(u,y),wall(u,y,.064),wall(-u,y,.064)],'#d2c6af');
+    rect(-u,u,y,y+.014,'#d2c6af',.064);
+    rect(-u,u,y+.065,y+.072,'#554a3b',.064);
+    for(let i=-3;i<=3;i++)rect(i*u/3-.003,i*u/3+.003,y,y+.069,'#554a3b',.064);
+   }
+   for(let j=shop?1:0;j<rows;j++)for(let m of [-1,1]){let u=m*span*.48,k=.11+j*(h-.12)/rows,ww=span*.22,hh=Math.min(.13,h*.24);rect(u-ww,u+ww,k,k+hh,'#d2c6af',.007);rect(u-ww+.012,u+ww-.012,k+.013,k+hh-.012,'#485f70',.009);rect(u-.004,u+.004,k+.01,k+hh-.01,'#a9b9bd',.011)}
    if(side===0||side===2)rect(-span*.15,span*.15,0,Math.min(.23,h*.48),'#6b5143',.012);
   }
  }
@@ -305,6 +358,8 @@ let world,pool=[],target,selected,heading,streak=0,num=0,used=new Set(),locked=f
 const seedDay=(opts.seed||'').match(/^Puzzle Pocket\/grid\/v1\/(\d{4}-\d{2}-\d{2})\//)?.[1],fresh=!seedDay||seedDay>='2026-12-17',scored=fresh,tier=opts.n<=6?0:opts.n<=8?1:2,DIRS=fresh&&tier===2?[0,.5,1,1.5,2,2.5,3,3.5]:[0,1,2,3],VIEWS=5;
 let results=[],look=0,looked=false;
 const LABELS={cabin:'cabin',tower:'tower',windmill:'windmill',tree:'broadleaf tree',pine:'pine',rock:'rock',pond:'pond',habitat:'habitat dome',module:'module',solar:'solar array',antenna:'antenna',crater:'crater',flat:'flat-roofed building',gable:'pitched-roof building',stream:'stream',bridge:'bridge',wall:'stone wall',fence:'fence'};
+// Keep issued daily maps and in-progress games on their original generator.
+const districts=opts.type==='urban'&&(opts.progress?.target?!!opts.progress.districts:!seedDay||seedDay>='2026-12-18');
 const label=t=>t==='tower'&&opts.type==='forest'?'watchtower':t==='tree'&&opts.type==='urban'?'tree':LABELS[t]||t;
 if(DIRS.length===8)$('dirs').innerHTML=['↑ N','↗ NE','→ E','↘ SE','↓ S','↙ SW','← W','↖ NW'].map((t,i)=>'<button data-d="'+i/2+'">'+t+'</button>').join('');
 if(fresh){S.parentElement.querySelector('.g2-stylebar').insertAdjacentHTML('beforebegin','<div class="lookbar" id="g2-look"><button id="g2-lookl">↶ Look left</button><button id="g2-lookf">Face forward</button><button id="g2-lookr">Look right ↷</button></div>');}
@@ -336,12 +391,17 @@ function setLook(d){if(!target||locked||busy)return;look=d;if(d)looked=true;
  renderScene();refresh();emit();}
 if(fresh){$('lookl').onclick=()=>setLook(-1);$('lookr').onclick=()=>setLook(1);$('lookf').onclick=()=>setLook(0);}const active=()=>host.isConnected&&host.querySelector('#g2-map')===M;
 const PAD=30,L=460;
-function mapSymbol(ctx,o,x,z,s){ctx.save();ctx.translate(x,z);ctx.rotate(o.ang);ctx.fillStyle=o.c;ctx.strokeStyle='#384638';ctx.lineWidth=1;if(['habitat','crater','pond','antenna'].includes(o.t)){ctx.beginPath();ctx.ellipse(0,0,Math.max(2,o.a*s),Math.max(2,o.b*s),0,0,Math.PI*2);ctx.fill();ctx.stroke();if(o.t==='crater'||o.t==='habitat'){ctx.beginPath();ctx.ellipse(0,0,o.a*s*.62,o.b*s*.62,0,0,Math.PI*2);ctx.stroke()}if(o.t==='antenna'){ctx.beginPath();ctx.moveTo(-o.a*s,0);ctx.lineTo(o.a*s,0);ctx.moveTo(0,-o.b*s);ctx.lineTo(0,o.b*s);ctx.stroke()}}else if(['pine','tree','rock'].includes(o.t)){ctx.beginPath();ctx.arc(0,0,Math.max(2,o.a*s),0,Math.PI*2);ctx.fill();ctx.stroke();if(o.t==='pine'){ctx.strokeStyle='#d7e2c1';ctx.beginPath();ctx.moveTo(-o.a*s*.6,0);ctx.lineTo(o.a*s*.6,0);ctx.moveTo(0,-o.a*s*.6);ctx.lineTo(0,o.a*s*.6);ctx.stroke()}}else{ctx.fillRect(-o.a*s,-o.b*s,2*o.a*s,2*o.b*s);ctx.strokeRect(-o.a*s,-o.b*s,2*o.a*s,2*o.b*s);ctx.strokeStyle=tint(o.c,.65);ctx.beginPath();if(['cabin','gable'].includes(o.t)){ctx.moveTo(0,-o.b*s);ctx.lineTo(0,o.b*s)}else if(o.t==='windmill'){ctx.moveTo(-o.a*s*1.2,0);ctx.lineTo(o.a*s*1.2,0);ctx.moveTo(0,-o.b*s*1.2);ctx.lineTo(0,o.b*s*1.2)}else if(o.t==='solar'){for(let k=-1;k<=1;k++){ctx.moveTo(k*o.a*s*.5,-o.b*s);ctx.lineTo(k*o.a*s*.5,o.b*s)}}else if(o.t==='tower'){ctx.moveTo(-o.a*s,-o.b*s);ctx.lineTo(o.a*s,o.b*s);ctx.moveTo(-o.a*s,o.b*s);ctx.lineTo(o.a*s,-o.b*s)}else{ctx.rect(-o.a*s*.6,-o.b*s*.6,o.a*s*1.2,o.b*s*1.2)}ctx.stroke()}ctx.restore()}
+function mapSymbol(ctx,o,x,z,s){ctx.save();ctx.translate(x,z);ctx.rotate(o.ang);ctx.fillStyle=o.c;ctx.strokeStyle='#384638';ctx.lineWidth=1;if(['habitat','crater','pond','antenna'].includes(o.t)){ctx.beginPath();ctx.ellipse(0,0,Math.max(2,o.a*s),Math.max(2,o.b*s),0,0,Math.PI*2);ctx.fill();ctx.stroke();if(o.t==='crater'||o.t==='habitat'){ctx.beginPath();ctx.ellipse(0,0,o.a*s*.62,o.b*s*.62,0,0,Math.PI*2);ctx.stroke()}if(o.t==='antenna'){ctx.beginPath();ctx.moveTo(-o.a*s,0);ctx.lineTo(o.a*s,0);ctx.moveTo(0,-o.b*s);ctx.lineTo(0,o.b*s);ctx.stroke()}}else if(['pine','tree','rock'].includes(o.t)){ctx.beginPath();ctx.arc(0,0,Math.max(2,o.a*s),0,Math.PI*2);ctx.fill();ctx.stroke();if(o.t==='pine'){ctx.strokeStyle='#d7e2c1';ctx.beginPath();ctx.moveTo(-o.a*s*.6,0);ctx.lineTo(o.a*s*.6,0);ctx.moveTo(0,-o.a*s*.6);ctx.lineTo(0,o.a*s*.6);ctx.stroke()}}else{ctx.fillRect(-o.a*s,-o.b*s,2*o.a*s,2*o.b*s);ctx.strokeRect(-o.a*s,-o.b*s,2*o.a*s,2*o.b*s);ctx.strokeStyle=tint(o.c,.65);ctx.beginPath();if(o.front){
+  for(const k of [-1,1]){
+   ctx.moveTo(-o.a*s*.72,k*o.b*s*.57);ctx.lineTo(o.a*s*.72,k*o.b*s*.57);
+   if(o.front==='shop'){ctx.moveTo(k*o.a*s*.36,-o.b*s*.57);ctx.lineTo(k*o.a*s*.36,o.b*s*.57)}
+  }
+ }else if(['cabin','gable'].includes(o.t)){ctx.moveTo(0,-o.b*s);ctx.lineTo(0,o.b*s)}else if(o.t==='windmill'){ctx.moveTo(-o.a*s*1.2,0);ctx.lineTo(o.a*s*1.2,0);ctx.moveTo(0,-o.b*s*1.2);ctx.lineTo(0,o.b*s*1.2)}else if(o.t==='solar'){for(let k=-1;k<=1;k++){ctx.moveTo(k*o.a*s*.5,-o.b*s);ctx.lineTo(k*o.a*s*.5,o.b*s)}}else if(o.t==='tower'){ctx.moveTo(-o.a*s,-o.b*s);ctx.lineTo(o.a*s,o.b*s);ctx.moveTo(-o.a*s,o.b*s);ctx.lineTo(o.a*s,-o.b*s)}else{ctx.rect(-o.a*s*.6,-o.b*s*.6,o.a*s*1.2,o.b*s*1.2)}ctx.stroke()}ctx.restore()}
 function pictorialLegend(w){
  let urban=w.type==='urban',el=$('legend');el.replaceChildren();
- let kinds=w.type==='moon'?[['habitat','Habitat'],['module','Module'],['solar','Solar array'],['antenna','Antenna'],['crater','Crater'],['rock','Rock']]:w.type==='forest'?[['cabin','Cabin'],['tower','Watchtower'],['tree','Broadleaf'],['pine','Pine'],['pond','Pond'],['rock','Rock']]:urban?[['flat','Flat roof'],['gable','Pitched roof'],['tower','Tower'],['tree','Tree']]:[['cabin','Cabin'],['tower','Tower'],['windmill','Windmill'],['tree','Broadleaf'],['pine','Pine'],['rock','Rock']];
+ let kinds=w.type==='moon'?[['habitat','Habitat'],['module','Module'],['solar','Solar array'],['antenna','Antenna'],['crater','Crater'],['rock','Rock']]:w.type==='forest'?[['cabin','Cabin'],['tower','Watchtower'],['tree','Broadleaf'],['pine','Pine'],['pond','Pond'],['rock','Rock']]:urban?[['flat','Flat roof'],['shop','Shop'],['apartments','Flats with balconies'],['gable','Pitched roof'],['tower','Tower'],['tree','Tree']]:[['cabin','Cabin'],['tower','Tower'],['windmill','Windmill'],['tree','Broadleaf'],['pine','Pine'],['rock','Rock']];
  function item(label,draw){let span=document.createElement('span'),canvas=document.createElement('canvas');canvas.width=44;canvas.height=32;let ctx=canvas.getContext('2d');draw(ctx);span.append(canvas,document.createTextNode(label));el.append(span)}
- for(let [t,label] of kinds){let o=w.objects.find(o=>o.t===t);if(o)item(label,ctx=>mapSymbol(ctx,{...o,ang:0,a:.24,b:.19},22,16,43))}
+ for(let [t,label] of kinds){let o=w.objects.find(o=>(o.front||o.t)===t);if(o)item(label,ctx=>mapSymbol(ctx,{...o,ang:0,a:.24,b:.19},22,16,43))}
  item(urban?'Street':'Track',ctx=>{ctx.strokeStyle=urban?'#ddd5be':w.type==='moon'?'#aaa4a2':'#cfb991';ctx.lineWidth=urban?13:6;ctx.beginPath();ctx.moveTo(3,23);ctx.lineTo(40,9);ctx.stroke();if(urban){ctx.strokeStyle='#626e71';ctx.lineWidth=8;ctx.stroke()}});
  if(urban)item('Pocket park',ctx=>{ctx.fillStyle='#849b69';ctx.fillRect(8,5,28,22)});
  else item('Contours',ctx=>{ctx.fillStyle=w.type==='moon'?'#aaa5a9':'#96a974';ctx.fillRect(3,2,38,28);ctx.strokeStyle='#586c4c';for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(22,16,5+i*6,3+i*4,-.3,0,Math.PI*2);ctx.stroke()}});
@@ -351,7 +411,9 @@ function pictorialLegend(w){
 function drawMap(){if(!world)return;let w=world,n=w.n,s=L/n;const P=(x,z)=>[PAD+x*s,PAD+z*s];mc.fillStyle='#1d3029';mc.fillRect(0,0,520,520);mc.save();mc.beginPath();mc.rect(PAD,PAD,L,L);mc.clip();let maxH=Math.max(...Array.from({length:30},(_,i)=>Array.from({length:30},(_,j)=>w.H(i*n/30,j*n/30))).flat());if(w.type==='urban'){mc.fillStyle=w.ground;mc.fillRect(PAD,PAD,L,L);for(let a of w.surfaces){mc.fillStyle=a.c;mc.fillRect(...P(a.x0,a.z0),(a.x1-a.x0)*s,(a.z1-a.z0)*s)}}else for(let z=0;z<n;z+=.12)for(let x=0;x<n;x+=.12){let h=w.H(x,z),sl=w.H(x+.1,z+.1)-h;mc.fillStyle=w.type==='urban'?'#a3af88':tint(w.type==='moon'?'#aaa5a9':w.type==='forest'?(w.classic?'#8d9b67':'#60784e'):w.classic?'#96a974':'#b4a779',clamp(.78+h/(maxH||1)*.30+sl*1.5,.68,1.2));mc.fillRect(...P(x,z),s*.135,s*.135);}
  if(w.type!=='urban'){mc.strokeStyle='#586c4c85';mc.lineWidth=.8;mc.beginPath();for(let z=0;z<n;z+=.10)for(let x=0;x<n;x+=.10){let q=[[x,z],[x+.1,z],[x+.1,z+.1],[x,z+.1]],h=q.map(p=>w.H(...p)),lo=Math.min(...h),hi=Math.max(...h);for(let v=Math.ceil(lo/.2)*.2;v<hi;v+=.2){let p=[];for(let i=0;i<4;i++){let j=(i+1)%4;if((h[i]<v)!==(h[j]<v)){let t=(v-h[i])/(h[j]-h[i]);p.push([q[i][0]+(q[j][0]-q[i][0])*t,q[i][1]+(q[j][1]-q[i][1])*t])}}if(p.length>=2){mc.moveTo(...P(...p[0]));mc.lineTo(...P(...p[1]))}if(p.length===4){mc.moveTo(...P(...p[2]));mc.lineTo(...P(...p[3]))}}}mc.stroke()}
  function road(rd,width,col){mc.beginPath();rd.points.forEach((p,i)=>i?mc.lineTo(...P(...p)):mc.moveTo(...P(...p)));mc.lineWidth=width*s;mc.strokeStyle=col;mc.lineJoin='round';mc.lineCap='round';mc.stroke()}
- for(let rd of w.roads){if(w.type==='urban')road(rd,rd.width+.16,'#ddd5be');road(rd,rd.width,w.type==='urban'?'#626e71':w.type==='moon'?'#aaa4a2':'#cfb991')}
+ // Paint every pavement first so the kerbs stop at T-junctions.
+ if(w.type==='urban')for(const rd of w.roads)road(rd,rd.width+.16,'#ddd5be');
+ for(let rd of w.roads){road(rd,rd.width,w.type==='urban'?'#626e71':w.type==='moon'?'#aaa4a2':'#cfb991')}
  for(let f of w.features||[]){if(f.kind==='stream')road(f,f.width+.035,'#6d745b');road(f,f.width,f.kind==='stream'?'#55a2bf':f.kind==='bridge'?'#b59261':f.kind==='fence'?'#765a3f':'#77756c');if(f.kind==='bridge')road(f,f.width*.57,'#dec293')}
  for(let o of w.objects)mapSymbol(mc,o,...P(o.x,o.z),s);
  mc.strokeStyle='#243d3b70';mc.lineWidth=1;for(let i=0;i<=n;i++){mc.beginPath();mc.moveTo(...P(i,0));mc.lineTo(...P(i,n));mc.moveTo(...P(0,i));mc.lineTo(...P(n,i));mc.stroke()}
@@ -405,7 +467,7 @@ function next(){let choices=pool.filter(p=>!used.has(ref(p)+'/'+p.dir)&&(!target
   choices=choices.slice().sort((a,b)=>ease(b)-ease(a)||(key(a)<key(b)?-1:1));const k=Math.max(3,Math.ceil(choices.length*.6));choices=tier===0?choices.slice(0,k):choices.slice(-k);
  }
  target=pick(rng(world.seed+'/view/'+num),choices);used.add(ref(target)+'/'+target.dir);num++;locked=false;selected=null;heading=null;look=0;looked=false;renderScene();$('view').textContent='View '+num;$('message').textContent='Identify the location and direction using the visible landmarks.';refresh();emit()}
-function emit(){if(!active()||!target)return;opts.onProgress?.({num,streak,guesses,locked,selected:selected?ref(selected):null,heading,target:ref(target)+'/'+target.dir,used:[...used],...(fresh?{look,looked,results,scored,done:scored&&results.length>=VIEWS,score:results.reduce((a,r)=>a+r.score,0),looks:results.filter(r=>r.looked).length+(looked&&!locked?1:0)}:{})});}
+function emit(){if(!active()||!target)return;opts.onProgress?.({...(districts?{districts:true}:{}),num,streak,guesses,locked,selected:selected?ref(selected):null,heading,target:ref(target)+'/'+target.dir,used:[...used],...(fresh?{look,looked,results,scored,done:scored&&results.length>=VIEWS,score:results.reduce((a,r)=>a+r.score,0),looks:results.filter(r=>r.looked).length+(looked&&!locked?1:0)}:{})});}
 function newMap(){
  if(busy||!active())return;busy=true;locked=false;selected=null;heading=null;target=null;num=streak=guesses=0;used.clear();results=[];look=0;looked=false;
  let n=opts.n,type=opts.type,seed=opts.seed;

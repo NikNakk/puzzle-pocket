@@ -16,12 +16,18 @@ mount(elm(),options);
 assert.equal($('lab').hidden,false);
 assert.equal(typeof $('lab').onclick,'function');
 assert.ok(last);
+if(type==='urban')assert.equal(!!last.districts,mode==='random'||date>='2026-12-18');
 let fresh=mode==='random'||date>='2026-12-17';
 for(let i=0;i<(fresh?5:3);i++){
  if(i===1&&fresh){
   $('lookl').onclick();
   assert.ok($('confirm').disabled&&dirs.every(b=>b.disabled));
-  if(l===0)mount(elm(),{...options,progress:structuredClone(last)});
+  if(l===0){
+   const saved=structuredClone(last);
+   mount(elm(),{...options,progress:saved});
+   assert.equal(last.target,saved.target);
+   assert.equal(last.districts,saved.districts);
+  }
   assert.ok($('lookl').disabled);
   $('lookf').onclick();
  }
@@ -48,6 +54,8 @@ for(let l=0;l<12;l++){
  test(l,'2026-12-16');
  test(l,'2026-12-17');
 }
+// New street layouts at all three sizes.
+for(let l=0;l<3;l++)test(l,'2026-12-18');
 for(let day of ['08','12','16'])test(9,'2027-01-'+day);
 // Random maps are scored too (their seeds carry no date).
 for(let l=0;l<12;l+=4)test(l,'random-'+l,'random');
