@@ -322,10 +322,37 @@ function makeEngine(T){
      // Match the original windows, now with projecting sills and lintels.
      let local=(k,depth,width,height,color)=>{if(side%2)add((side===1?1:-1)*(dep+depth),u,k,.017,height,width,color);else add(u,(side===0?-1:1)*(dep+depth),k,width,height,.017,color)};
      if(lab){
+      // Project the jambs past the glazing, preserving the window centres.
+      const centre=u;
+      for(const sign of [-1,1]){
+       u=centre+sign*(ww-.005);
+       local(k+hh*.5,.009,.010,hh,trim);
+      }
+      u=centre;
       local(k+hh*.56,.013,ww*2-.018,.005,trim);
       local(k+hh+.017,.004,ww*2+.018,.009,dark);
      }
      local(k-.009,.012,ww*2+.024,.014,trim);local(k+hh+.006,.010,ww*2+.012,.011,col.clone().multiplyScalar(.80));
+    }
+   }
+   if(lab){
+    const door=Math.min(.23,o.h*.48),half=o.a*.15;
+    for(const sign of [-1,1]){
+     const v=sign*(o.b+.016);
+     for(const side of [-1,1])add(side*(half+.005),v,door*.5,.012,door,.018,trim);
+     add(0,v,door+.009,2*half+.031,.018,.029,trim);
+     add(0,v,door*.72,half*1.5,door*.29,.005,new T.Color('#36474b'));
+     add(half*.62,v+sign*.005,door*.44,.008,.011,.009,TINT);
+     // Support the doorstep even where the downhill face is above grade.
+     const foot=w.surfaceHeight(o.x-v*si,o.z+v*co)-y;
+     const drop=Math.max(.016,.022-foot);
+     add(0,v,.016-drop/2,half*2+.035,drop,.056,dark);
+    }
+    if(o.t==='cabin')for(const side of [-1,1]){
+     const u=side*(o.a+.034);
+     add(u,0,o.h-.02,.018,.019,2*o.b+.062,dark);
+     add(side*(o.a+.021),o.b-.015,o.h-.036,.038,.017,.016,dark);
+     add(side*(o.a+.008),o.b-.015,o.h*.47,.016,o.h*.94,.016,dark);
     }
    }
    if(w.type==='forest'&&(o.t==='cabin'||o.t==='tower')){
@@ -982,6 +1009,80 @@ function makeEngine(T){
   rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.ang,v.tilt||0);obj.scale.set(v.sx,v.sy,v.sz);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(v.color));});mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  }
 
+ // Hills has one short mapped channel. Measure the distance to its actual
+ // centreline, including the round ends, rather than stretching a blue tile.
+ function streamMaterial(w){
+  const stream=w.features.find(f=>f.kind==='stream'),points=stream.points;
+  const legs=points.slice(1).map(([x,z],i)=>{
+   const [a,b]=points[i];return new T.Vector4(a,b,x-a,z-b);
+  });
+  const m=new T.MeshStandardMaterial({roughness:.31,envMapIntensity:.92,side:T.DoubleSide});
+  m.customProgramCacheKey=()=> 'hills-water-'+legs.length;
+  m.onBeforeCompile=shader=>{
+   shader.uniforms.channel={value:legs};
+   shader.uniforms.halfWidth={value:stream.width*.5};
+   shader.vertexShader='varying vec2 riverXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n riverXZ=position.xz;');
+   shader.fragmentShader=hillNoise+`varying vec2 riverXZ;
+    uniform float halfWidth;
+    uniform vec4 channel[${legs.length}];
+   `+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+    float dist=1.e4;
+    for(int i=0;i<${legs.length};i++){
+     vec2 p=riverXZ-channel[i].xy,leg=channel[i].zw;
+     float t=clamp(dot(p,leg)/max(1.e-7,dot(leg,leg)),0.,1.);
+     dist=min(dist,length(p-leg*t));
+    }
+    vec2 axis=normalize(channel[0].zw);
+    vec2 st=vec2(dot(riverXZ,axis),dot(riverXZ,vec2(-axis.y,axis.x)));
+    float bed=hillNoise(riverXZ*78.);
+    float bank=smoothstep(.44,1.04,dist/halfWidth+.22*(bed-.5));
+    float wave=hillNoise(st*vec2(65.,36.)+bed*.42)+.50*hillNoise(st*vec2(135.,62.));
+    vec3 deep=vec3(.044,.141,.155)*(.70+.38*wave);
+    diffuseColor.rgb=mix(deep,vec3(.16,.18,.125)*(.45+bed),bank);
+   `).replace('#include <normal_fragment_maps>',`
+    vec2 tilt=.43*(wave-.75)*axis+.24*(bed-.5)*vec2(axis.y,-axis.x);
+    vec3 up=normalize(mat3(viewMatrix)*vec3(tilt.x,1.,tilt.y));
+    normal=normalize(mix(normal,up,.82));
+   `);
+  };
+  return m;
+ }
+ // Draw the inset frame, boards and straps on the existing door quad.
+ function millDoorMaterial(){
+  const m=mat('plain').clone();m.vertexColors=false;
+  m.onBeforeCompile=shader=>{
+   shader.vertexShader='varying vec2 doorUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n doorUV=uv;');
+   shader.fragmentShader=hillNoise+'varying vec2 doorUV;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    vec2 p=doorUV;
+    float frame=step(.418,abs(p.x-.5))+step(.94,p.y);
+    float plank=smoothstep(.0,.09,fract(5.*p.x));
+    float iron=1.-smoothstep(.012,.026,abs(abs(p.y-.46)-.26));
+    vec3 wood=vec3(.19,.094,.045)*(.52+.29*plank+.32*hillNoise(p*vec2(35.,4.)));
+    diffuseColor.rgb=mix(mix(wood,vec3(.028,.024,.021),iron),vec3(.29,.22,.15),min(frame,1.));
+   `);
+  };
+  return m;
+ }
+ // The sail UV runs from hub to tip and from spar to trailing edge.
+ function sailMaterial(){
+  const m=mat('plain').clone();m.roughness=.96;
+  m.onBeforeCompile=shader=>{
+   shader.vertexShader='varying vec2 cloth;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n cloth=uv;');
+   shader.fragmentShader=hillNoise+'varying vec2 cloth;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+    float fold=fract(cloth.x*5.);
+    float seam=smoothstep(.0,.12,min(fold,1.-fold));
+    float grime=hillNoise(cloth*vec2(14.,3.));
+    float hem=smoothstep(.01,.09,min(cloth.y,1.-cloth.y));
+    diffuseColor.rgb*=mix(vec3(.42,.34,.25),vec3(.80+.15*grime),hem)
+      *(.73+.27*seam)*(.91+.09*sin(fold*3.14159));
+   `);
+  };
+  return m;
+ }
  // Project stone in world space so adjoining facets share the same grain.
  // Only the shading changes. Keep the original positions and object IDs.
  function uplandMaterial(kind){
@@ -993,12 +1094,13 @@ function makeEngine(T){
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
      float grit=texture2D(map,vMapUv).g;
      float wear=texture2D(map,vMapUv*vec2(.36,.13)).g;
-     diffuseColor.rgb*=.73+.25*grit+.31*wear;`);
+     float runoff=texture2D(map,vMapUv*vec2(2.8,.19)).g;
+     diffuseColor.rgb*=mix(vec3(.53,.55,.46),vec3(.99),smoothstep(.035,.44,wear+.24*runoff))*(.82+.47*grit);`);
    };
    return m;
   }
   if(kind==='glass'){
-   m.roughness=.12;m.envMapIntensity=.85;m.metalness=.32;
+   m.roughness=.14;m.envMapIntensity=1.23;m.metalness=.48;
    return m;
   }
   const stone=kind==='rock';
@@ -1069,13 +1171,22 @@ function makeEngine(T){
     const mill=lab&&o?.t==='windmill'&&!w.classic&&source==='brick'&&
      f.v.every(p=>[1.04,.88,.70].some(r=>Math.abs(Math.hypot(p[0]-o.x,p[2]-o.z)-o.a*r)<.00001));
     const finish=source==='brick'&&(o?.t!=='windmill'||mill)&&finishes.get(f.id);
-    const kind=finish||source,land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
+    // Suppress the original narrow masonry bands on boarded/plastered walls.
+    if(finish&&o.t!=='windmill'&&f.v.length===4&&
+     Math.abs(Math.abs(f.v[2][1]-f.v[0][1])-.004)<1e-6)continue;
+    const door=lab&&o?.t==='windmill'&&!w.classic&&f.c==='#51483c';
+    const sail=lab&&o?.t==='windmill'&&!w.classic&&f.c==='#eee4cb';
+    const kind=door?'millDoor':sail?'sail':lab&&f.kind==='stream'?'channel':finish||source,land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
     let g=groups.get(key);if(!g){g={kind,object:!!o,land,track,p:[],n:[],c:[],uv:[],cover:[],ids:[]};groups.set(key,g)}
     const scale=kind==='limewash'?3.2:lab&&kind==='timber'?7.5:scales[kind]||1;
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
     for(let v of [a,b,c]){
-     g.p.push(...v);g.ids.push(f.id||0);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
+     if(door&&f.v.indexOf(v)<2){
+      // Follow the flare of the masonry at the base, leaving the top fixed.
+      g.p.push(v[0]+.025*o.b*Math.sin(o.ang),v[1],v[2]-.025*o.b*Math.cos(o.ang));
+     }else g.p.push(...v);
+     g.ids.push(f.id||0);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
      let shade=usePhoto&&photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col.clone();
      if(land){const ctx=terrainContext(w,v[0],v[2]);g.cover.push(ctx.green,ctx.wear,ctx.rock);
       if(w.type!=='moon'&&!(usePhoto&&photoTextures.get(kind))){const grass=new T.Color(w.type==='forest'?'#657d4d':w.type==='urban'?'#76974d':'#83934e'),earth=new T.Color(w.type==='forest'?'#80725b':'#a79a75');shade.lerp(earth,.24*(1-ctx.green)).lerp(grass,ctx.green*.43)}
@@ -1095,7 +1206,10 @@ function makeEngine(T){
      g.c.push(shade.r,shade.g,shade.b);
      // Join the brick courses around the round shell using an integral
      // number of repeats. Unwrap each triangle across the angle seam.
-     if(mill&&kind==='brick'){
+     if(sail||door){
+      const corner=f.v.indexOf(v);
+      g.uv.push(corner===1||corner===2?1:0,corner>=2?1:0);
+     }else if(mill&&kind==='brick'){
       const turn=p=>Math.atan2(p[2]-o.z,p[0]-o.x)/(2*Math.PI),u=turn(v);
       g.uv.push((u+Math.round(turn(a)-u))*7,(v[1]-w.H(o.x,o.z))*5.6);
      }else if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
@@ -1118,8 +1232,9 @@ function makeEngine(T){
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('grId',new T.Float32BufferAttribute(g.ids,1));geo.computeBoundingSphere();
    if(g.land)geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
    const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber'].includes(g.kind);
-   const material=g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind):mat(g.kind);
-   let m=new T.Mesh(geo,material);if(g.land||g.track||weathered)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
+   const surface=['channel','sail','millDoor'].includes(g.kind);
+   const material=g.kind==='millDoor'?millDoorMaterial():g.kind==='channel'?streamMaterial(w):g.kind==='sail'?sailMaterial():g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind):mat(g.kind);
+   let m=new T.Mesh(geo,material);if(g.land||g.track||weathered||surface)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
   buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);if(!lab)contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
@@ -1138,7 +1253,8 @@ function makeEngine(T){
   renderer.toneMappingExposure=lab?.95:1.13;
   if(lab){
    const grey=climate.weather==='overcast';
-   scene.fog=new T.FogExp2(grey?0xc5ced1:0xb9cbd6,grey?.069:.046);
+   // Keep foreground contrast while cooling distant ridges and buildings.
+   scene.fog=new T.FogExp2(grey?0xcad2d4:0xb6cadd,grey?.091:.071);
    hemi.intensity=grey?1.53:.97;sun.intensity=grey?.75:2.98;
    // Lower-angle sunlight lengthens shadows without changing their bearing.
    sun.position.y=extent*(grey?.95:.72);
