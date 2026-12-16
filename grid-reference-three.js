@@ -363,6 +363,14 @@ function makeEngine(T){
   let r=seeded(w.seed+'/microground/v3'+(view?'/'+view.px+'/'+view.pz+'/'+view.dir:'')),n=w.n,rows=[],moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
   const H=w.surfaceHeight||w.H;
   const segs=[];for(let rd of w.roads)for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1];segs.push({a,dx,dz,len:dx*dx+dz*dz||1,margin:rd.width/2+(urban?.11:.035)})}
+  // The water and bank are draped over the terrain. Reserve both, plus
+  // enough room for the blade tips to lean without crossing a mapped feature.
+  if(lab)for(const f of w.features||[]){
+   for(let i=1;i<f.points.length;i++){
+    const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1];
+    segs.push({a,dx,dz,len:dx*dx+dz*dz||1,margin:f.width/2+(f.kind==='stream'?.070:.042)});
+   }
+  }
   function clear(x,z){
    for(let s of segs){let u=Math.max(0,Math.min(1,((x-s.a[0])*s.dx+(z-s.a[1])*s.dz)/s.len));if(Math.hypot(x-s.a[0]-s.dx*u,z-s.a[1]-s.dz*u)<s.margin)return false}
    if(w.objects.some(o=>Math.hypot(x-o.x,z-o.z)<o.radius+.02))return false;
@@ -370,15 +378,22 @@ function makeEngine(T){
    return true;
   }
   let count=view?(moon?2300:10500):Math.min(22000,Math.round(n*n*(urban?300:moon?95:280)));
+  // Spend the existing instance budget nearer the eye. Short, spreading
+  // fans fill the gaps between tussocks without tall grass across the path.
   const dir=view?(Number.isInteger(view.dir)?[[0,-1],[1,0],[0,1],[-1,0]][view.dir]:[Math.sin(view.dir*Math.PI/2),-Math.cos(view.dir*Math.PI/2)]):null;
   for(let i=0;i<count;i++){
-   let x,z;if(view){let d=.10+Math.sqrt(r())*1.7,side=(r()-.5)*2.2*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
+   let x,z;if(view){let d=.10+(lab?Math.pow(r(),.76):Math.sqrt(r()))*1.7,side=(r()-.5)*(lab?2.62:2.2)*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
    let ctx=terrainContext(w,x,z),patch=moon?.52+.30*ctx.patch:.20+.72*ctx.green;
    if(r()>patch||!clear(x,z))continue;
    let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);if(!moon)h*=.65+.40*ctx.green;
    let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
    if(lab){
-    // Blend grass into the local sward, with straw tips on drier patches.
+    // One continuous patch pattern controls colour, height and spread.
+    // Keep the longest blades back from roads and steep exposed rock.
+    const growth=smoothstep(.14,.85,ctx.patch)*ctx.green;
+    h*=.83+.68*growth;
+    h=Math.min(h,.048,Math.max(.012,ctx.distance*.68));
+    c.lerp(new T.Color('#527135'),growth*.60);
     c.lerp(new T.Color('#b5aa68'),.06+.33*(1-ctx.patch)).multiplyScalar(.54+.33*ctx.green);
    }
    rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:c.multiplyScalar(.87+r()*.30)});
@@ -389,27 +404,42 @@ function makeEngine(T){
   else{
    // Curved tapered blades in several orientations, with dark bases and bright tips.
    const p=[],colors=[],idx=[];
-   for(let i=0;i<8;i++){let a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,root=.05+(i%3)*.045,tip=.32+(i%4)*.13,height=.56+(i%4)*.15,offset=p.length/3;
+   if(lab){
+    // Ten curved blades with three triangles each, splayed from
+    // separate roots. The same mesh is instanced over the whole slope.
+    for(let i=0;i<10;i++){
+     const a=i*2.39996,x=Math.cos(a),z=Math.sin(a),k=p.length/3;
+     const r=.09+.12*(i%4),h=.46+.14*(i%5),w=.029+.006*(i%3);
+     const vertex=(d,y,side)=>p.push(x*d-z*side+.22*y*y,y,z*d+x*side);
+     vertex(r,-.06,-w);vertex(r,-.06,w);
+     vertex(r+.16,h*.57,-w*.72);vertex(r+.16,h*.57,w*.72);
+     vertex(r+.43+.13*(i%3),h,0);
+     colors.push(.27,.36,.17, .27,.36,.17, .76,.85,.53, .76,.85,.53, 1.26,1.12,.91);
+     idx.push(k,k+1,k+2,k+1,k+3,k+2,k+2,k+3,k+4);
+    }
+   }else for(let i=0;i<8;i++){let a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,root=.05+(i%3)*.045,tip=.32+(i%4)*.13,height=.56+(i%4)*.15,offset=p.length/3;
     for(let [dist,y,width] of [[root,0,.038],[root+.10,height*.55,.030],[tip,height,0]])for(let side of [-1,1]){p.push(dx*dist+sx*width*side,y,dz*dist+sz*width*side);let k=.55+.45*y;
-     if(lab)colors.push(k*(.76+.45*y),k*(.88+.17*y),k*(.71+.31*y));
-     else colors.push(k,k,k)}
+     colors.push(k,k,k)}
     idx.push(offset,offset+1,offset+2,offset+1,offset+3,offset+2,offset+2,offset+3,offset+4,offset+3,offset+5,offset+4);
    }
    geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
   }
   if(lab){
    const normal=geo.attributes.normal;
-   for(let i=0;i<normal.count;i++)normal.setXYZ(i,0,1,0);
+   for(let i=0;i<normal.count;i++){
+    const a=Math.floor(i/5)*2.39996;
+    normal.setXYZ(i,.27*Math.cos(a),.963,.27*Math.sin(a));
+   }
   }
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:!moon,roughness:1,envMapIntensity:.12}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
-  // Thin grass transmits light. Use the same upward normal on both faces.
+  // Thin grass transmits light. Use the same sky-facing normal on both faces.
   if(lab){
    mat.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
      '#include <normal_fragment_begin>\n if(!gl_FrontFacing)normal=-normal;');
    };
   }
-  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
+  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:lab?v.h*1.22:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
  }
 
  // Render-only rock subdivision: shared-edge samples use the same world-coordinate
@@ -1096,11 +1126,20 @@ function makeEngine(T){
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=climate.hemi;sun.intensity=climate.sun;sun.color.setHex(climate.light);
   scene.fog=w.type==='moon'?null:new T.FogExp2(0xc0d1db,climate.fog);
+  // PCFSoft has a fixed kernel in Three r180. PCF honours the light
+  // radius, giving the softer sky light a broader edge than direct sun.
+  const shadowType=lab?T.PCFShadowMap:T.PCFSoftShadowMap;
+  if(renderer.shadowMap.type!==shadowType){
+   renderer.shadowMap.type=shadowType;
+   for(const material of materials.values())material.needsUpdate=true;
+  }
+  sun.shadow.radius=lab?(climate.weather==='overcast'?3.4:1.85):2;
+  sun.shadow.intensity=lab?(climate.weather==='overcast'?.58:.88):1;
   renderer.toneMappingExposure=lab?.95:1.13;
   if(lab){
    const grey=climate.weather==='overcast';
    scene.fog=new T.FogExp2(grey?0xc5ced1:0xb9cbd6,grey?.069:.046);
-   hemi.intensity=grey?1.45:.92;sun.intensity=grey?.84:3.12;
+   hemi.intensity=grey?1.53:.97;sun.intensity=grey?.75:2.98;
    // Lower-angle sunlight lengthens shadows without changing their bearing.
    sun.position.y=extent*(grey?.95:.72);
    scene.environmentIntensity=grey?.86:.59;
