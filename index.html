@@ -652,26 +652,33 @@ function alibiCase(n,lies,themeIndex=0,lieCrux=true,alibis=false){
   // afterwards, no liar's statement is disproved by the evidence and at most one statement is settled.
   let evidencePool=hypotheses.filter(p=>fixed.every(c=>alibiTruth(c,p,n)));
   const keepsLieCrux=ev=>{if(!lieCrux)return true;let settled=0;for(let i=0;i<n;i++){const w=witnesses[i],t=alibiTruth(w,ev[0],n);if(ev.every(p=>alibiTruth(w,p,n)===t)){if(liarIndices.has(i)||++settled>1)return false;}}return true;};
-  while(pool.length>1&&candidates.length){
+  // From 17 Dec (the alibis cases), the evidence must also rule out everyone telling the truth,
+  // so at least one lie is caught by a contradiction rather than only by the number of liars.
+  let low=alibis?evidencePool.filter(p=>lieMask(p).count===0):[];
+  while((pool.length>1||low.length)&&candidates.length){
    // Sample many possible true clues, favouring a substantial but not overwhelming reduction.
    const scored=[];
    for(let c of alibiShuffle(candidates).slice(0,36)){
     let count=0;for(let p of pool)if(alibiTruth(c,p,n))count++;
-    if(count===pool.length||!count)continue;
-    scored.push({c,score:Math.abs(count/pool.length-.44)+(c.kind==='direct'&&!c.neg?.09:0)+gameRandom()*.10});
+    if(!low.length){if(count===pool.length||!count)continue;scored.push({c,score:Math.abs(count/pool.length-.44)+(c.kind==='direct'&&!c.neg?.09:0)+gameRandom()*.10});continue;}
+    // Also favour clues that eliminate the all-truthful assignments.
+    let cut=0;for(let p of low)if(!alibiTruth(c,p,n))cut++;
+    if(pool.length>1?(count===pool.length||!count)&&!cut:!cut)continue;
+    const share=pool.length>1&&count<pool.length?Math.abs(count/pool.length-.44):.6;
+    scored.push({c,score:share-.5*cut/low.length+(c.kind==='direct'&&!c.neg?.09:0)+gameRandom()*.10});
    }
    scored.sort((a,b)=>a.score-b.score);
-   if(!scored.length)for(let c of candidates)if(pool.some(p=>!alibiTruth(c,p,n)))scored.push({c});
+   if(!scored.length)for(let c of candidates)if(pool.some(p=>!alibiTruth(c,p,n))||low.some(p=>!alibiTruth(c,p,n)))scored.push({c});
    let best=null,nextEvidencePool=null;
    for(const {c} of scored){const next=evidencePool.filter(p=>alibiTruth(c,p,n));if(keepsLieCrux(next)){best=c;nextEvidencePool=next;break;}}
    if(!best)break;
-   evidence.push(best);evidencePool=nextEvidencePool;pool=pool.filter(p=>alibiTruth(best,p,n));candidates=candidates.filter(c=>c.key!==best.key);
+   evidence.push(best);evidencePool=nextEvidencePool;low=low.filter(p=>alibiTruth(best,p,n));pool=pool.filter(p=>alibiTruth(best,p,n));candidates=candidates.filter(c=>c.key!==best.key);
   }
-  if(pool.length!==1)continue;
+  if(pool.length!==1||low.length)continue;
   // Remove any non-camera clue redundant given the witness rule.
   for(let j=evidence.length-1;j>=fixed.length;j--){
    const test=evidence.filter((_,k)=>k!==j);let count=0;
-   for(let p of hypotheses){if(test.every(c=>alibiTruth(c,p,n))&&lieMask(p).count===lies&&++count>1)break;}
+   for(let p of hypotheses){if(!test.every(c=>alibiTruth(c,p,n)))continue;const k=lieMask(p).count;if(alibis&&k===0){count=2;break;}if(k===lies&&++count>1)break;}
    if(count===1)evidence.splice(j,1);
   }
   // The witness rule must actually matter: at least one different assignment survives verified evidence alone.
