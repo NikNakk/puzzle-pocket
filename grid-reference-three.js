@@ -75,6 +75,7 @@ function makeEngine(T){
    return photoPending.get(kind);
   }));
  }
+ let lab=false,builtLab=false;
  let current=null,lost=false,nearDetail=null,contactTexture=null;const envs=new Map();
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
@@ -196,17 +197,37 @@ function makeEngine(T){
  const scales={ground:4,moor:4,forestfloor:4,dust:9,road:3,asphalt:3,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:4,water:4,wood:5,timber:3.3,timbervertical:4,lunartrack:6,solar:4,plain:1,metal:1,glass:1};
  function seeded(seed){let h=2166136261;for(let c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return ()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296}}
  function landscapeSky(w){
-  const key=w.type;if(envs.has(key))return envs.get(key);
-  const c=document.createElement('canvas');c.width=512;c.height=256;const ctx=c.getContext('2d'),im=ctx.createImageData(512,256),r=seeded('sky/'+key),field=Array.from({length:32*16},r);
+  const grey=lab&&atmosphere(w).weather==='overcast';
+  const key=lab?(grey?'hills-grey':'hills-fair'):w.type;if(envs.has(key))return envs.get(key);
+  const c=document.createElement('canvas'),ctx=c.getContext('2d'),r=seeded('sky/'+key),field=Array.from({length:32*16},r);
   const noise=(x,y)=>{let a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b;u=u*u*(3-2*u);v=v*v*(3-2*v);let g=(i,j)=>field[((j%16+16)%16)*32+((i%32+32)%32)];return (g(a,b)*(1-u)+g(a+1,b)*u)*(1-v)+(g(a,b+1)*(1-u)+g(a+1,b+1)*u)*v};
-  for(let y=0;y<256;y++)for(let x=0;x<512;x++){
-   let lat=Math.PI*(.5-y/255),e=Math.max(0,Math.sin(lat)),k=(y*512+x)*4,moon=key==='moon';
+  // Project the panorama onto a cloud layer. Adjacent azimuths meet at the seam.
+  const width=lab?1024:512,height=width/2;c.width=width;c.height=height;
+  const pixels=ctx.createImageData(width,height);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   let lat=Math.PI*(.5-y/(height-1)),e=Math.max(0,Math.sin(lat)),k=(y*width+x)*4,moon=key==='moon';
    let zen=moon?[7,10,19]:[69,125,181],horizon=moon?[12,15,23]:[201,218,225],land=moon?[78,75,78]:[110,109,94];
    let t=Math.pow(e,.55),cloud=moon?0:Math.max(0,Math.min(1,(.65*noise(x/22,y/10)+.25*noise(x/8,y/5)+.10*noise(x/3,y/2)-.51)*4.5))*Math.min(1,e*4)*(1-.25*e);
-   for(let j=0;j<3;j++)im.data[k+j]=lat<0?land[j]:Math.round((horizon[j]*(1-t)+zen[j]*t)*(1-cloud*.8)+[241,243,242][j]*cloud*.8);
-   im.data[k+3]=255;
+   if(lab&&lat>=0){
+    const az=x/width*2*Math.PI,d=2.3*Math.cos(lat)/(e+.085);
+    let u=d*Math.cos(az),v=d*Math.sin(az),f=0,amp=.51;
+    for(let i=0;i<6;i++){
+     f+=amp*noise(u+11,v+7);amp*=.52;
+     [u,v]=[1.67*u-1.21*v,1.21*u+1.67*v];
+    }
+    const cover=smoothstep(grey?.18:.43,grey?.52:.68,f);
+    const light=1-smoothstep(.54,.88,f)*(grey?.28:.19);
+    for(let j=0;j<3;j++){
+     const clear=horizon[j]*(1-t)+[46,107,169][j]*t;
+     const sky=clear*(1-cover)+[252,251,247][j]*light*cover;
+     pixels.data[k+j]=horizon[j]+(sky-horizon[j])*smoothstep(0,.16,e);
+    }
+    pixels.data[k+3]=255;continue;
+   }
+   for(let j=0;j<3;j++)pixels.data[k+j]=lat<0?land[j]:Math.round((horizon[j]*(1-t)+zen[j]*t)*(1-cloud*.8)+[241,243,242][j]*cloud*.8);
+   pixels.data[k+3]=255;
   }
-  ctx.putImageData(im,0,0);if(key==='moon'){ctx.fillStyle='#d9e5fc';for(let i=0;i<190;i++){let x=r()*512,y=r()*127;ctx.globalAlpha=.25+r()*.65;ctx.fillRect(x,y,1,1)}ctx.globalAlpha=1}
+  ctx.putImageData(pixels,0,0);if(key==='moon'){ctx.fillStyle='#d9e5fc';for(let i=0;i<190;i++){let x=r()*512,y=r()*127;ctx.globalAlpha=.25+r()*.65;ctx.fillRect(x,y,1,1)}ctx.globalAlpha=1}
   let tex=new T.CanvasTexture(c);tex.mapping=T.EquirectangularReflectionMapping;tex.colorSpace=T.SRGBColorSpace;
   let pmrem=new T.PMREMGenerator(renderer),env=pmrem.fromEquirectangular(tex);pmrem.dispose();
   let result={tex,env};envs.set(key,result);return result;
@@ -319,6 +340,9 @@ function makeEngine(T){
    if(r()>patch||!clear(x,z))continue;
    let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);if(!moon)h*=.65+.40*ctx.green;
    let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
+   if(lab){
+    c.lerp(new T.Color('#b6b568'),.44).multiplyScalar(1.22);
+   }
    rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:c.multiplyScalar(.87+r()*.30)});
   }
   if(!rows.length)return;
@@ -333,7 +357,18 @@ function makeEngine(T){
    }
    geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
   }
+  if(lab){
+   const normal=geo.attributes.normal;
+   for(let i=0;i<normal.count;i++)normal.setXYZ(i,0,1,0);
+  }
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:!moon,roughness:1,envMapIntensity:.12}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
+  // Thin grass transmits light. Use the same upward normal on both faces.
+  if(lab){
+   mat.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+     '#include <normal_fragment_begin>\n if(!gl_FrontFacing)normal=-normal;');
+   };
+  }
   rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
  }
 
@@ -545,6 +580,23 @@ function makeEngine(T){
   make(crowns,new T.IcosahedronGeometry(1,1),'#61754c');
  }
  // Paths have their own calibrated palette, irrespective of texture albedo.
+ // Distance from the actual mapped centreline, in half-widths. Rasterise only
+ // segment bounds, taking the minimum at junctions. No new track geometry.
+ function trackProfile(w){
+  const size=512,k=size/w.n,field=new Uint8Array(size*size).fill(255);
+  for(const road of w.roads)for(let i=1;i<road.points.length;i++){
+   const [x,z]=road.points[i-1],[u,v]=road.points[i],dx=u-x,dz=v-z;
+   const rr=road.width*.5,len=dx*dx+dz*dz||1;
+   const x0=Math.max(0,Math.floor((Math.min(x,u)-rr)*k)-1),x1=Math.min(size-1,Math.ceil((Math.max(x,u)+rr)*k)+1);
+   const z0=Math.max(0,Math.floor((Math.min(z,v)-rr)*k)-1),z1=Math.min(size-1,Math.ceil((Math.max(z,v)+rr)*k)+1);
+   for(let j=z0;j<=z1;j++)for(let h=x0;h<=x1;h++){
+    const a=(h+.5)/k-x,b=(j+.5)/k-z,t=Math.max(0,Math.min(1,(a*dx+b*dz)/len));
+    field[j*size+h]=Math.min(field[j*size+h],255*Math.hypot(a-t*dx,b-t*dz)/rr);
+   }
+  }
+  const tex=new T.DataTexture(field,size,size,T.RedFormat);
+  tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;return tex;
+ }
  function trackMaterial(kind,w){
   const m=mat(kind).clone();
   m.onBeforeCompile=shader=>{
@@ -552,6 +604,24 @@ function makeEngine(T){
     float grTrackL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
     diffuseColor.rgb=mix(vec3(grTrackL),vec3(1.0),${w.type==='moon'?'0.52':'0.43'});`);
   };
+  if(lab){
+   const profile=trackProfile(w);
+   m.addEventListener('dispose',()=>profile.dispose());
+   m.onBeforeCompile=shader=>{
+    shader.uniforms.grProfile={value:profile};
+    shader.uniforms.grExtent={value:w.n};
+    shader.vertexShader='varying vec2 grXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n grXZ=position.xz;');
+    shader.fragmentShader='varying vec2 grXZ;uniform sampler2D grProfile;uniform float grExtent;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+     float d=texture2D(grProfile,grXZ/grExtent).r;
+     float grain=dot(texture2D(map,grXZ*6.7).rgb,vec3(.213,.715,.072));
+     float rut=1.-smoothstep(.045,.22,abs(d-.50+.09*(grain-.3)));
+     float verge=smoothstep(.71,1.,d+.21*(grain-.35));
+     vec3 gravel=mix(vec3(.47,.395,.295),diffuseColor.rgb,.57);
+     gravel*=clamp(.82+.59*grain,.76,1.35)*(1.-.22*rut);
+     diffuseColor.rgb=mix(gravel,vec3(.46,.41,.28)*(.75+grain*.6),verge);`);
+   };
+   m.customProgramCacheKey=()=> 'hills-track-v1';return m;
+  }
   m.customProgramCacheKey=()=>w.type==='moon'?'grid-track-moon-v1':'grid-track-earth-v1';
   return m;
  }
@@ -589,7 +659,26 @@ function makeEngine(T){
     grBase=mix(grBase,grMineral,grRock*.48*(1.-grWear));
     diffuseColor.rgb=grBase;`);
   };
-  m.customProgramCacheKey=()=> 'grid-terrain-cover-v1';return m;
+  if(lab){
+   // Keep the original sample for fine relief. A rotated, wider sample breaks
+   // repetition and the same world-space mask drives soil and grass colour.
+   const base=m.onBeforeCompile;
+   m.onBeforeCompile=shader=>{
+    base(shader);
+    shader.fragmentShader=shader.fragmentShader.replace('vec3 grBase=diffuseColor.rgb;',`
+     vec2 patchUV=mat2(.81,.586,-.586,.81)*vGrXZ;
+     vec3 detail=texture2D(map,patchUV*1.37).rgb;
+     float patchL=dot(texture2D(map,patchUV*.29).rgb,vec3(.213,.715,.072));
+     float mottling=smoothstep(.07,.43,patchL);
+     vec3 grBase=mix(diffuseColor.rgb,detail*diffuse*vColor.rgb,.30);
+     grBase*=mix(.78,1.19,mottling);
+     grGreen=clamp(grGreen+.47*(mottling-.5),0.,1.);
+     grWear=smoothstep(.06,.98,grWear+.28*(mottling-.5));`)
+     .replace('grPhoto*grGreen*.92','grPhoto*grGreen*.81')
+     .replace('vec3(.67,1.23,.49)','vec3(.70,1.23,.43)');
+   };
+   m.customProgramCacheKey=()=> 'hills-terrain-v1';
+  }else m.customProgramCacheKey=()=> 'grid-terrain-cover-v1';return m;
  }
 
  // Deterministic scene atmosphere: no change to the mapped landmarks.
@@ -772,10 +861,18 @@ function makeEngine(T){
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=climate.hemi;sun.intensity=climate.sun;sun.color.setHex(climate.light);
   scene.fog=w.type==='moon'?null:new T.FogExp2(0xc0d1db,climate.fog);
+  renderer.toneMappingExposure=lab?1.01:1.13;
+  if(lab){
+   const grey=climate.weather==='overcast';
+   scene.fog=new T.FogExp2(grey?0xc5ced1:0xb9cbd6,grey?.069:.046);
+   hemi.intensity=grey?1.6:1.04;sun.intensity=grey?.84:3.25;
+   scene.environmentIntensity=grey?.86:.59;
+  }
   current=w;auditCache.delete(w);renderer.shadowMap.needsUpdate=true;
  }
- function render(w,p,dst,photographic=false){
+ function render(w,p,dst,photographic=false,experimental=false){
   usePhoto=photographic;
+  lab=experimental&&photographic&&w.type==='hills';
   if(lost||renderer.getContext().isContextLost())throw Error('Three.js context lost');
   // Render at the actual displayed pixel density, rather than enlarging a 720px image.
   const gl=renderer.getContext(),limit=Math.min(1920,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
@@ -783,7 +880,7 @@ function makeEngine(T){
      const css=dst.getBoundingClientRect().width||720,dpr=Math.min(2,window.devicePixelRatio||1);
   const W=Math.max(12,Math.floor(Math.min(limit,Math.max(720,css*dpr))/12)*12),H=W*7/12;
   if(canvas.width!==W||canvas.height!==H)renderer.setSize(W,H,false);
-  if(current!==w||builtPhoto!==usePhoto||(usePhoto&&builtPhotoRevision!==photoRevision)){build(w);builtPhotoRevision=photoRevision;builtPhoto=usePhoto;}
+  if(builtLab!==lab||current!==w||builtPhoto!==usePhoto||(usePhoto&&builtPhotoRevision!==photoRevision)){build(w);builtLab=lab;builtPhotoRevision=photoRevision;builtPhoto=usePhoto;}
   if(nearDetail){root.remove(nearDetail);nearDetail.geometry.dispose();nearDetail.material.dispose();nearDetail.dispose?.();}
   nearDetail=smallGroundDetail(w,p)||null;
   let [dx,dz]=Number.isInteger(p.dir)?[[0,-1],[1,0],[0,1],[-1,0]][p.dir]:[Math.sin(p.dir*Math.PI/2),-Math.cos(p.dir*Math.PI/2)],y=w.H(p.px,p.pz)+(w.type==='urban'?.23:.25);
@@ -805,13 +902,13 @@ function composite(dst,w,canvas){
  c.drawImage(canvas,0,0);
 }
 window.GridReferenceThree={
- async render(dst,w,p,valid=()=>true,photographic=false){
+ async render(dst,w,p,valid=()=>true,photographic=false,experimental=false){
   try{
    const T=await timeout(load(),8000);
    if(!valid())return false;
    if(!engine)engine=makeEngine(T);
    const e=engine;if(photographic)await e.prepare(w);if(!valid()||engine!==e)return false;
-   const image=e.render(w,p,dst,photographic);
+   const image=e.render(w,p,dst,photographic,experimental);
    if(!valid())return false;
    composite(dst,w,image);const audit=e.auditView(w,p);dst.dataset.landmarkAudit=audit?JSON.stringify(audit):'';const climate=e.atmosphereLabel(w);dst.dataset.climate=climate;const info=photographic?e.photoInfo(w):{count:0,total:0,errors:''};dst.dataset.photoMaterials=String(info.count);dst.dataset.photoExpected=String(info.total);dst.dataset.photoErrors=info.errors;return true;
   }catch(e){console.warn('Grid Reference: Three.js unavailable',e);if(engine){try{engine.dispose()}catch{}engine=null}return false}
