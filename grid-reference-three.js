@@ -352,7 +352,7 @@ function makeEngine(T){
    let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
    if(lab){
     // Blend grass into the local sward, with straw tips on drier patches.
-    c.lerp(new T.Color('#b5aa68'),.12+.40*(1-ctx.patch)).multiplyScalar(.86+.21*ctx.green);
+    c.lerp(new T.Color('#b5aa68'),.06+.33*(1-ctx.patch)).multiplyScalar(.54+.33*ctx.green);
    }
    rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:c.multiplyScalar(.87+r()*.30)});
   }
@@ -624,14 +624,22 @@ function makeEngine(T){
     shader.uniforms.grProfile={value:profile};
     shader.uniforms.grExtent={value:w.n};
     shader.vertexShader='varying vec2 grXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n grXZ=position.xz;');
-    shader.fragmentShader='varying vec2 grXZ;uniform sampler2D grProfile;uniform float grExtent;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    shader.fragmentShader=hillNoise+'varying vec2 grXZ;uniform sampler2D grProfile;uniform float grExtent;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
      float d=texture2D(grProfile,grXZ/grExtent).r;
      float grain=dot(texture2D(map,grXZ*6.7).rgb,vec3(.213,.715,.072));
      float rut=1.-smoothstep(.045,.22,abs(d-.50+.09*(grain-.3)));
-     float verge=smoothstep(.71,1.,d+.21*(grain-.35));
+     float edge=.55*hillNoise(grXZ*11.)+.30*hillNoise(grXZ*39.)+.15*hillNoise(grXZ*120.);
+     float worn=d+.36*(edge-.45)+.17*(grain-.35);
+     // Share the adjoining soil's scale and tint along the outer margin.
+     // Only vary material colour, keeping the full road surface at junctions.
+     float verge=smoothstep(.60,.98,mix(worn,d,smoothstep(.81,1.,d)));
+     vec3 soil=texture2D(map,grXZ*5.).rgb;
+     float soilL=dot(soil,vec3(.2126,.7152,.0722));
+     soil=mix(soil,soilL*vec3(1.19,1.04,.77),.64);
      vec3 gravel=mix(vec3(.47,.395,.295),diffuseColor.rgb,.57);
      gravel*=clamp(.82+.59*grain,.76,1.35)*(1.-.22*rut);
-     diffuseColor.rgb=mix(gravel,vec3(.46,.41,.28)*(.75+grain*.6),verge);`);
+     gravel*=.86+.30*edge;
+     diffuseColor.rgb=mix(gravel,mix(soil,vec3(.38,.34,.20),.35)/mix(vColor.rgb,vec3(1.),.35),verge);`);
    };
    m.customProgramCacheKey=()=> 'hills-track-v1';return m;
   }
@@ -646,9 +654,57 @@ function makeEngine(T){
   const data=horizonGeometry(w),geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));geo.setAttribute('color',new T.Float32BufferAttribute(data.colors,3));geo.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));geo.setIndex(data.indices);geo.computeVertexNormals();
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:1,envMapIntensity:.16}),mesh=new T.Mesh(geo,mat);
+  // Continue the moorland texture onto distant slopes without adding clues.
+  if(lab){
+   mat.map=photoTextures.get('moor')?.map||texture('moor').map;
+   mat.onBeforeCompile=shader=>{
+    shader.fragmentShader=hillNoise+shader.fragmentShader.replace('#include <map_fragment>',`
+     vec3 turf=texture2D(map,vMapUv*17.).rgb;
+     float patches=hillNoise(vMapUv*6.)*.65+hillNoise(vMapUv*24.)*.35;
+     float grain=dot(turf,vec3(.213,.715,.072));
+     diffuseColor.rgb*=mix(vec3(.74,.74,.58),vec3(1.28,1.06,.91),patches)*(.51+1.48*grain);`);
+   };
+  }
   mesh.userData.localMaterial=true;root.add(mesh);woodlandBackdrop(w,data);
  }
  // Sample existing grass, soil and rock maps according to the interpolated surface mask.
+ // Bake soft contact shade into the land itself. Distances are measured
+ // from each rotated footprint so the shadow follows slopes without a decal.
+ function groundLight(w){
+  const size=512,k=size/w.n,data=new Uint8Array(size*size).fill(255);
+  for(const o of w.objects){
+   if(!['cabin','tower','windmill','tree','pine','rock'].includes(o.t))continue;
+   const box=o.t==='tower'||o.t==='cabin',tree=o.t==='tree'||o.t==='pine';
+   const c=Math.cos(o.ang||0),s=Math.sin(o.ang||0);
+   const a=o.a*(tree?.28:1),b=o.b*(tree?.28:1);
+   const reach=Math.min(.32,.13+.21*o.h),r=Math.hypot(a,b)+reach;
+   const left=Math.max(0,Math.floor((o.x-r)*k)),right=Math.min(size,Math.ceil((o.x+r)*k));
+   const top=Math.max(0,Math.floor((o.z-r)*k)),bottom=Math.min(size,Math.ceil((o.z+r)*k));
+   for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
+    const dx=(i+.5)/k-o.x,dz=(j+.5)/k-o.z;
+    const u=Math.abs(c*dx+s*dz),v=Math.abs(c*dz-s*dx);
+    const d=box?Math.hypot(Math.max(0,u-a),Math.max(0,v-b)):
+     Math.max(0,Math.hypot(u/a,v/b)-1)*Math.min(a,b);
+    const shade=.42*(1-smoothstep(0,.078,d))+.29*(1-smoothstep(0,reach,d));
+    data[j*size+i]=Math.min(data[j*size+i],255*(1-shade));
+   }
+  }
+  const tex=new T.DataTexture(data,size,size,T.RedFormat);
+  tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;return tex;
+ }
+ // A continuous field in world coordinates, shared by grass and track edges.
+ const hillNoise=`
+  float hillHash(vec2 p){
+   vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+   q+=dot(q,q.yzx+33.33);
+   return fract((q.x+q.y)*q.z);
+  }
+  float hillNoise(vec2 p){
+   vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+   return mix(mix(hillHash(a),hillHash(a+vec2(1,0)),f.x),
+    mix(hillHash(a+vec2(0,1)),hillHash(a+vec2(1)),f.x),f.y);
+  }
+ `;
  function terrainMaterial(kind,w){
   const m=mat(kind).clone(),photo=!!(usePhoto&&photoTextures.get(kind)),moon=w.type==='moon',forest=w.type==='forest',urban=w.type==='urban';
   const soil=(usePhoto&&photoTextures.get('road')?.map)||texture('road').map,stone=(usePhoto&&photoTextures.get('rock')?.map)||texture('rock').map;
@@ -675,19 +731,31 @@ function makeEngine(T){
   if(lab){
    // Keep the original sample for fine relief. A rotated, wider sample breaks
    // repetition and the same world-space mask drives soil and grass colour.
+   const light=groundLight(w);
+   m.addEventListener('dispose',()=>light.dispose());
    const base=m.onBeforeCompile;
    m.onBeforeCompile=shader=>{
     base(shader);
+    shader.uniforms.grLight={value:light};
+    shader.uniforms.grSize={value:w.n};
+    shader.fragmentShader=hillNoise+'uniform sampler2D grLight; uniform float grSize;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('vec3 grBase=diffuseColor.rgb;',`
      vec2 patchUV=mat2(.81,.586,-.586,.81)*vGrXZ;
      vec3 detail=texture2D(map,patchUV*1.37).rgb;
      float patchL=dot(texture2D(map,patchUV*.29).rgb,vec3(.213,.715,.072));
      float mottling=smoothstep(.07,.43,patchL);
      vec3 grBase=mix(diffuseColor.rgb,detail*diffuse*vColor.rgb,.30);
-     grBase*=mix(.78,1.19,mottling);
+     float cover=.55*hillNoise(vGrXZ*1.8)+.30*hillNoise(vGrXZ*6.7)+.15*hillNoise(vGrXZ*24.);
+     float lush=smoothstep(.24,.77,cover);
+     grBase*=mix(.70,1.08,mottling);
+     grBase*=mix(vec3(.94,.85,.72),vec3(.59,.82,.50),lush);
+     grGreen*=.65+.44*lush;
      grGreen=clamp(grGreen+.47*(mottling-.5),0.,1.);
-     grWear=smoothstep(.06,.98,grWear+.28*(mottling-.5));`)
-     .replace('grPhoto*grGreen*.92','grPhoto*grGreen*.81')
+     grWear=smoothstep(.21,.99,grWear+.38*(mottling-.5));`)
+     .replace('diffuseColor.rgb=grBase;',`
+      float contact=texture2D(grLight,vGrXZ/grSize).r;
+      diffuseColor.rgb=grBase*contact*mix(vec3(1.),vec3(.74,.96,.68),lush*grGreen);`)
+     .replace('grPhoto*grGreen*.92','grPhoto*grGreen*.75')
      .replace('vec3(.67,1.23,.49)','vec3(.70,1.23,.43)');
    };
    m.customProgramCacheKey=()=> 'hills-terrain-v1';
@@ -881,11 +949,13 @@ function makeEngine(T){
       vec3 grad=(sx*dFdx(relief)+sy*dFdy(relief))*sign(det);
       normal=normalize(normal-.002*grad/max(abs(det),1.e-9));`);
    }else{
-    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    shader.fragmentShader=hillNoise+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
      vec2 st=vec2(hillPos.x+hillPos.z,hillPos.y);
      float stains=texture2D(map,st*vec2(1.41,.42)).g;
      float flecks=texture2D(map,st*vec2(2.37,1.6)).g;
-     diffuseColor.rgb*=.79+.22*stains+.13*flecks;`);
+     float rain=hillNoise(st*vec2(26.,2.5))*.7+hillNoise(st*vec2(80.,8.))*.3;
+     float grime=smoothstep(.46,.88,rain)*(.58+.42*hillNoise(st*5.));
+     diffuseColor.rgb*=mix(vec3(1.),vec3(.60,.64,.48),grime)*(.79+.22*stains+.13*flecks);`);
    }
   };
   m.customProgramCacheKey=()=> 'upland-'+kind;
@@ -959,16 +1029,18 @@ function makeEngine(T){
    const material=g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind):mat(g.kind);
    let m=new T.Mesh(geo,material);if(g.land||g.track||weathered)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
-  buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
+  buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);if(!lab)contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=climate.hemi;sun.intensity=climate.sun;sun.color.setHex(climate.light);
   scene.fog=w.type==='moon'?null:new T.FogExp2(0xc0d1db,climate.fog);
-  renderer.toneMappingExposure=lab?1.01:1.13;
+  renderer.toneMappingExposure=lab?.95:1.13;
   if(lab){
    const grey=climate.weather==='overcast';
    scene.fog=new T.FogExp2(grey?0xc5ced1:0xb9cbd6,grey?.069:.046);
-   hemi.intensity=grey?1.6:1.04;sun.intensity=grey?.84:3.25;
+   hemi.intensity=grey?1.45:.92;sun.intensity=grey?.84:3.12;
+   // Lower-angle sunlight lengthens shadows without changing their bearing.
+   sun.position.y=extent*(grey?.95:.72);
    scene.environmentIntensity=grey?.86:.59;
   }
   current=w;auditCache.delete(w);renderer.shadowMap.needsUpdate=true;
