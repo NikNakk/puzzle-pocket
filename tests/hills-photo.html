@@ -12,7 +12,7 @@
  @media(max-width:720px){section{grid-template-columns:1fr}}
 </style>
 <h1>Hills · Photographic followed by Photo lab</h1>
-<p id="summary">Preparing five views…</p>
+<p id="summary">Preparing a tree comparison and five rounds…</p>
 <div id="game" style="position:absolute;left:-2000px;width:800px;visibility:hidden"></div>
 <script src="grid-reference-three.js"></script>
 <script src="grid-reference.js"></script>
@@ -29,10 +29,12 @@ async function compare(){
  if(busy)return;
  busy=true;
  try{
-  for(let i=0;i<5;i++){
+  // Start with a fixed eastward view through two tree crowns, then compare
+  // the five rounds created by the game without changing the active answer.
+  for(let i=-1;i<5;i++){
    const target=progress.target;
    const title=document.createElement('p'),pair=document.createElement('section');
-   title.textContent=target;
+   title.textContent=i<0?'A2 east · tree canopy':target;
    document.body.append(title,pair);
    let baseline;
    for(const lab of [false,true]){
@@ -47,10 +49,12 @@ async function compare(){
     const image=document.createElement('canvas');
     image.width=720;image.height=420;image.setAttribute('aria-label',lab?'Photo lab':'Photographic');
     pair.append(image);
-    const ok=await render(image,snapshot.w,snapshot.p,()=>true,true,lab);
+    const view=i<0?{px:.5,pz:1.5,dir:1}:snapshot.p;
+    const ok=await render(image,snapshot.w,view,()=>true,true,lab);
     check(ok&&!image.dataset.photoErrors&&Number(image.dataset.photoMaterials)>0,'Check WebGL and local textures');
     const audit=JSON.parse(image.dataset.landmarkAudit);
     check(audit?.ok,'Insufficient visible landmarks');
+    if(i<0)check(audit.visible.some(v=>v.kind==='tree'),'Tree missing from canopy comparison');
     const ids=audit.visible.sort((a,b)=>a.x-b.x).map(v=>v.id).join(',');
     if(lab)check(ids===baseline,'Landmarks changed order or visibility');
     else baseline=ids;
@@ -58,6 +62,7 @@ async function compare(){
    }
    title.textContent+=' · '+baseline.split(',').length+' matching landmarks';
    button('classic').click();
+   if(i<0)continue;
    if(i===4)break;
    const [cell,dir]=target.split('/'),map=button('map'),r=map.getBoundingClientRect();
    const x=cell.charCodeAt(0)-65,z=Number(cell.slice(1))-1;
@@ -65,7 +70,7 @@ async function compare(){
    button('dirs').querySelector('[data-d="'+dir+'"]').click();
    button('confirm').click();button('next').click();
   }
-  summary.textContent='Passed all five comparisons';
+  summary.textContent='Passed the tree comparison and all five rounds';
  }catch(error){summary.textContent='Failed · '+error.message;console.error(error)}
  finally{GridReferenceThree.render=render;restore()}
 }

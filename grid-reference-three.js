@@ -249,6 +249,8 @@ function makeEngine(T){
   for(let o of trees){
    const r=seeded(w.seed+'/tree-shape/v3/'+o.id),base=w.H(o.x,o.z),pine=o.t==='pine',color=new T.Color(o.c),a=o.a,b=o.b,h=o.h,phase=r()*6.283;
    const season=atmosphere(w).season;if(!pine&&season==='autumn')color.lerp(new T.Color('#ac8d4c'),.36);if(!pine&&season==='winter')color.lerp(new T.Color('#8d9774'),.24);
+   // A separate stream keeps the existing branch layout and other objects stable.
+   const tips=lab?seeded(w.seed+'/leaf-tips/'+o.id):null;
    const branch=(start,end,rad)=>{let d=end.clone().sub(start);if(d.lengthSq()<1e-8)return;branches.push({id:o.id,mid:start.clone().addScaledVector(d,.5),rot:new T.Quaternion().setFromUnitVectors(up,d.clone().normalize()),len:d.length(),rad,color:new T.Color('#795d45').multiplyScalar(.70+r()*.42)})};
    const leanX=(r()-.5)*a*.18,leanZ=(r()-.5)*b*.18,crownWidth=.84+r()*.16;
    const tiers=pine?[[.25,.70],[.40,.65],[.55,.49],[.69,.35],[.81,.22],[.91,.09]]:[[.42,.46],[.54,.72],[.67,.75],[.79,.55],[.89,.31]];
@@ -261,6 +263,23 @@ function makeEngine(T){
      const fuller=w.type==='forest'&&height>.40?1.22:1;
      const width=(pine?.18:.25)*(.77+r()*.35)*fuller,sy=(pine?h*(.025+r()*.018):h*(.055+r()*.040))*fuller;
      clusters.push({id:o.id,x,y,z,sx:a*width*(.8+r()*.35),sy,sz:b*width*(.8+r()*.35),q,color:color.clone().multiplyScalar(.66+r()*.47)});
+     if(lab){
+      // Place folded leaf sprays around the outside of each branch tip.
+      // Real triangles participate in the ID pass, including the gaps.
+      const tip=clusters[clusters.length-1];
+      const count=pine?14:23;
+      for(let l=0;l<count;l++){
+       const az=l*2.399963+phase,dy=2*(l+tips())/count-1;
+       const ring=Math.sqrt(1-dy*dy)*(.72+.35*tips());
+       const px=x+Math.cos(az)*ring*tip.sx,pz=z+Math.sin(az)*ring*tip.sz,py=y+dy*sy;
+       const size=Math.min(a,b)*(.093+.091*tips());
+       if(Math.hypot((px-o.x)/a,(pz-o.z)/b)+size/Math.min(a,b)>.92||py+size>base+h)continue;
+       const light=.46+.46*(dy+1)*.5+.32*tips();
+       leaves.push({id:o.id,x:px,y:py,z:pz,s:size,q:az,tilt:tips()*2.6-1.3,color:color.clone().multiplyScalar(light)});
+      }
+      tip.sx*=.55;tip.sy*=.57;tip.sz*=.55;
+      tip.color.multiplyScalar(.66);
+     }
      // Individual leaf sprays/needle fans, held within the mapped crown envelope.
      for(let l=0;l<(pine?12:10);l++){
       let angle=r()*6.283,dist=r()*.17,px=x+Math.cos(angle)*a*dist,pz=z+Math.sin(angle)*b*dist,py=y+(r()-.5)*sy*2,sz=Math.min(a,b)*(pine?.14:.17)*(.65+r()*.5);
@@ -279,7 +298,15 @@ function makeEngine(T){
   }
   make(leafGeo,clusters,new T.MeshStandardMaterial({...texture('leaves'),roughness:.96,bumpScale:.004,envMapIntensity:.16}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(.21,v.q,.35);m.scale.set(v.sx,v.sy,v.sz)});
   make(branchGeo,branches,new T.MeshStandardMaterial({...texture('bark'),roughness:1,bumpScale:.003}), (v,m)=>{m.position.copy(v.mid);m.quaternion.copy(v.rot);m.scale.set(v.rad,v.len,v.rad)});
-  make(spray,leaves,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.95,envMapIntensity:.15}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(v.tilt,v.q,v.tilt*.65);m.scale.set(v.s,v.s,v.s)},false);
+  const leafMaterial=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.95,envMapIntensity:.15});
+  if(lab){
+   // Thin foliage catches some backlight even on the shaded face.
+   leafMaterial.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+     '#include <emissivemap_fragment>\n totalEmissiveRadiance+=diffuseColor.rgb*.21;');
+   };
+  }
+  make(spray,leaves,leafMaterial, (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(v.tilt,v.q,v.tilt*.65);m.scale.set(v.s,v.s,v.s)},false);
  }
  // Architectural relief stays close to the original footprint, preserving the map clues.
  function architecturalDetail(w){
@@ -821,20 +848,32 @@ function makeEngine(T){
     aoTarget=new T.WebGLRenderTarget(W,H,{type:T.HalfFloatType,depthBuffer:true,stencilBuffer:false});
     aoTarget.depthTexture=new T.DepthTexture(W,H,T.UnsignedIntType);
     aoScene=new T.Scene();aoCamera=new T.OrthographicCamera(-1,1,1,-1,0,1);
-    aoMaterial=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{grColor:{value:aoTarget.texture},grDepth:{value:aoTarget.depthTexture},grTexel:{value:new T.Vector2(1/W,1/H)},grStrength:{value:.45}},
+    aoMaterial=new T.ShaderMaterial({depthTest:false,depthWrite:false,uniforms:{grColor:{value:aoTarget.texture},grDepth:{value:aoTarget.depthTexture},grTexel:{value:new T.Vector2(1/W,1/H)},grStrength:{value:.45},grFilter:{value:false}},
      vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-     fragmentShader:`uniform sampler2D grColor,grDepth;uniform vec2 grTexel;uniform float grStrength;varying vec2 vUv;
+     fragmentShader:`uniform sampler2D grColor,grDepth;uniform vec2 grTexel;uniform float grStrength;uniform bool grFilter;varying vec2 vUv;
       float zAt(vec2 uv){float d=texture2D(grDepth,clamp(uv,vec2(0.),vec2(1.))).r;return .045*100./(100.-d*(100.-.045));}
       void main(){vec4 col=texture2D(grColor,vUv);float z=zAt(vUv),ao=0.;
        if(z<99.){for(int i=0;i<8;i++){float a=float(i)*.785398;vec2 delta=vec2(cos(a),sin(a))*grTexel*(3.+2.*mod(float(i),2.));float q=zAt(vUv+delta);float diff=z-q;
         ao+=smoothstep(.008,.045,diff)*(1.-smoothstep(.06,.24,diff));}
         col.rgb*=1.-grStrength*ao/8.;}
+       // Soften isolated bright or dark pixels on fine foliage at the final
+       // resolution. Leave flat areas and long straight edges alone.
+       if(grFilter){
+        vec2 dx=vec2(grTexel.x,0.),dy=vec2(0.,grTexel.y);
+        vec3 a=texture2D(grColor,vUv-dx).rgb,b=texture2D(grColor,vUv+dx).rgb;
+        vec3 c=texture2D(grColor,vUv-dy).rgb,d=texture2D(grColor,vUv+dy).rgb;
+        vec3 avg=.25*(a+b+c+d);
+        vec3 luma=vec3(.213,.715,.072);
+        float impulse=abs(dot(col.rgb-avg,luma))-.25*(abs(dot(a-b,luma))+abs(dot(c-d,luma)));
+        col.rgb=mix(col.rgb,avg,.37*smoothstep(.035,.19,impulse));
+       }
        gl_FragColor=col;
        #include <tonemapping_fragment>
        #include <colorspace_fragment>
       }`});
     aoMesh=new T.Mesh(new T.PlaneGeometry(2,2),aoMaterial);aoMesh.frustumCulled=false;aoScene.add(aoMesh);
    }else if(aoTarget.width!==W||aoTarget.height!==H){aoTarget.setSize(W,H);aoMaterial.uniforms.grTexel.value.set(1/W,1/H)}
+   aoMaterial.uniforms.grFilter.value=lab;
    aoMaterial.uniforms.grStrength.value=w.type==='moon'?.29:.42;
    renderer.setRenderTarget(aoTarget);renderer.clear();renderer.render(scene,camera);renderer.setRenderTarget(previous);renderer.render(aoScene,aoCamera);
    const gl=renderer.getContext();if(gl.getError()!==gl.NO_ERROR)throw Error('AO render target unavailable');
@@ -916,7 +955,18 @@ function makeEngine(T){
  // Project stone in world space so adjoining facets share the same grain.
  // Only the shading changes. Keep the original positions and object IDs.
  function uplandMaterial(kind){
-  const m=mat(kind).clone();
+  // Reuse the rock grain for limewash and the existing timber for boarding.
+  const m=mat(kind==='limewash'?'rock':kind).clone();
+  if(kind==='limewash'){
+   m.normalMap=null;m.roughnessMap=null;m.bumpMap=null;m.roughness=.97;
+   m.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+     float grit=texture2D(map,vMapUv).g;
+     float wear=texture2D(map,vMapUv*vec2(.36,.13)).g;
+     diffuseColor.rgb*=.73+.25*grit+.31*wear;`);
+   };
+   return m;
+  }
   if(kind==='glass'){
    m.roughness=.12;m.envMapIntensity=.85;m.metalness=.32;
    return m;
@@ -964,26 +1014,36 @@ function makeEngine(T){
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.concat(w.features||[]).map(o=>[o.id,o])),climate=atmosphere(w);
+  const finishes=new Map();
+  if(lab)for(const o of w.objects){
+   const r=seeded(w.seed+'/finish/'+o.id)();
+   if(o.t==='cabin')finishes.set(o.id,r<.6?'timber':'limewash');
+   if(o.t==='windmill'&&r<.55)finishes.set(o.id,'limewash');
+   if(o.t==='tower'&&r<.34)finishes.set(o.id,'limewash');
+  }
   for(const f of visualFaces(w,ids)){
    const o=ids.get(f.id),col=new T.Color(f.c).multiplyScalar(f.detailShade||1);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
    for(let j=1;j<f.v.length-1;j++){
     let a=f.v[0],b=f.v[j],c=f.v[j+1];
     if(o&&(o.t==='tree'||o.t==='pine')&&classify(w,f,o,{y:0})==='leaves'){
-     const crown=w.type==='forest'?.88:.70;
+     const crown=lab?.36:w.type==='forest'?.88:.70;
      const taper=v=>[o.x+(v[0]-o.x)*crown,v[1],o.z+(v[2]-o.z)*crown];a=taper(a);b=taper(b);c=taper(c);
     }
     let n=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
     if(n.lengthSq()<1e-14)continue;n.normalize();
     // Upward ground normals prevent inverted ground lighting. Double-sided materials handle walls.
     let flip=!o&&n.y<0;if(flip){n.negate();[b,c]=[c,b]}
-    const kind=classify(w,f,o,n),land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
+    const source=classify(w,f,o,n);
+    // Only the tapered shell has a ring of vertices at each of these radii.
+    // Preserve the cap, axle, door and sails when applying a wall finish.
+    const mill=lab&&o?.t==='windmill'&&!w.classic&&source==='brick'&&
+     f.v.every(p=>[1.04,.88,.70].some(r=>Math.abs(Math.hypot(p[0]-o.x,p[2]-o.z)-o.a*r)<.00001));
+    const finish=source==='brick'&&(o?.t!=='windmill'||mill)&&finishes.get(f.id);
+    const kind=finish||source,land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
     let g=groups.get(key);if(!g){g={kind,object:!!o,land,track,p:[],n:[],c:[],uv:[],cover:[],ids:[]};groups.set(key,g)}
-    const scale=scales[kind]||1;
+    const scale=kind==='limewash'?3.2:lab&&kind==='timber'?7.5:scales[kind]||1;
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
-    const mill=lab&&o?.t==='windmill'&&!w.classic&&kind==='brick'&&
-     f.v.every(p=>Math.hypot(p[0]-o.x,p[2]-o.z)<=o.a*1.05&&p[1]<=w.H(o.x,o.z)+o.h*.86)&&
-     f.v.some(p=>Math.hypot(p[0]-o.x,p[2]-o.z)<o.a*.99);
     for(let v of [a,b,c]){
      g.p.push(...v);g.ids.push(f.id||0);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
      let shade=usePhoto&&photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col.clone();
@@ -994,7 +1054,9 @@ function makeEngine(T){
       const s=climate.season;if(s==='autumn'||s==='winter')shade.lerp(new T.Color(s==='autumn'?'#a29665':'#a5aa91'),s==='autumn'?.16:.23);
      }
      if(w.enhanced&&kind==='leaves'&&o?.t==='tree'&&(climate.season==='autumn'||climate.season==='winter'))shade.lerp(new T.Color(climate.season==='autumn'?'#ac8d4c':'#8d9774'),climate.season==='autumn'?.36:.24);
-     if(lab&&o&&['windmill','tower','cabin'].includes(o.t)&&kind==='brick'){
+     if(kind==='limewash')shade.lerp(new T.Color('#e2ddca'),.47);
+     if(lab&&kind==='timber')shade.lerp(new T.Color('#8d6345'),.45);
+     if(lab&&o&&['windmill','tower','cabin'].includes(o.t)&&source==='brick'){
       const height=v[1]-w.H(o.x,o.z);
       shade.multiplyScalar(.62+.38*smoothstep(-.03,.19,height));
      }
@@ -1003,7 +1065,7 @@ function makeEngine(T){
      g.c.push(shade.r,shade.g,shade.b);
      // Join the brick courses around the round shell using an integral
      // number of repeats. Unwrap each triangle across the angle seam.
-     if(mill){
+     if(mill&&kind==='brick'){
       const turn=p=>Math.atan2(p[2]-o.z,p[0]-o.x)/(2*Math.PI),u=turn(v);
       g.uv.push((u+Math.round(turn(a)-u))*7,(v[1]-w.H(o.x,o.z))*5.6);
      }else if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
@@ -1025,7 +1087,7 @@ function makeEngine(T){
    }
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('grId',new T.Float32BufferAttribute(g.ids,1));geo.computeBoundingSphere();
    if(g.land)geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
-   const weathered=lab&&g.object&&['rock','brick','glass','roof'].includes(g.kind);
+   const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber'].includes(g.kind);
    const material=g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind):mat(g.kind);
    let m=new T.Mesh(geo,material);if(g.land||g.track||weathered)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
