@@ -369,12 +369,9 @@ let renderFailed=false,renderSerial=0;
 const trial=$('lab');
 trial.textContent='Photo lab';
 trial.title='Compare experimental lighting and terrain with Photographic';
-trial.hidden=opts.type!=='hills';
+trial.hidden=false;
 let lab=false;
-if(opts.type==='hills'){
-
- trial.onclick=()=>{lab=true;viewStyle='photographic';renderScene()};
-}
+trial.onclick=()=>{lab=true;viewStyle='photographic';renderScene()};
 function styleButtons(){
  trial.classList.toggle('active',lab);trial.setAttribute('aria-pressed',String(lab));
 for(let m of ['classic','realistic','photographic']){let b=$(m);b.classList.toggle('active',!lab&&viewStyle===m);b.setAttribute('aria-pressed',String(!lab&&viewStyle===m));}}
@@ -394,7 +391,7 @@ function renderScene(){
  if(!window.GridReferenceThree?.render){fallback();return;}
  status.textContent=mode==='photographic'?'Loading photographic materials · Classic view ready':'Loading 3D renderer · Classic view ready';status.title='';
  Promise.resolve().then(()=>window.GridReferenceThree.render(S,w,p,valid,mode==='photographic',lab)).then(ok=>{
-  if(!valid())return;if(ok){const n=Number(S.dataset.photoMaterials)||0,total=Number(S.dataset.photoExpected)||0;status.textContent=mode==='realistic'?'Realistic · procedural materials':n>0?(lab?'Hills photo lab · ':'Photographic · ')+n+'/'+total+' materials (Poly Haven)':'Photographic unavailable · using procedural materials';status.title=mode==='photographic'?(S.dataset.photoErrors||''):'';if(S.dataset.climate)status.textContent+=' · '+S.dataset.climate;try{const a=JSON.parse(S.dataset.landmarkAudit||'null');if(a){status.title+=(status.title?' · ':'')+'3D visibility: '+a.count+' landmarks';if(!a.ok)status.textContent+=' · limited 3D visibility (Classic available)'}}catch{}}else fallback();
+  if(!valid())return;if(ok){const n=Number(S.dataset.photoMaterials)||0,total=Number(S.dataset.photoExpected)||0;status.textContent=mode==='realistic'?'Realistic · procedural materials':n>0?(lab?'Photo lab · ':'Photographic · ')+n+'/'+total+' materials (Poly Haven)':'Photographic unavailable · using procedural materials';status.title=mode==='photographic'?(S.dataset.photoErrors||''):'';if(S.dataset.climate)status.textContent+=' · '+S.dataset.climate;try{const a=JSON.parse(S.dataset.landmarkAudit||'null');if(a){status.title+=(status.title?' · ':'')+'3D visibility: '+a.count+' landmarks';if(!a.ok)status.textContent+=' · limited 3D visibility (Classic available)'}}catch{}}else fallback();
  }).catch(()=>fallback());
 }
 for(let m of ['classic','realistic','photographic'])$(m).onclick=()=>{lab=false;viewStyle=m;try{localStorage.setItem(styleKey,m)}catch{}styleButtons();renderScene();};

@@ -19,7 +19,14 @@
 <script>
 // Serve the repo root over HTTP after running scripts/fetch-grid-textures.py.
 // Exercise the real random game flow with a fixed random seed and a temporary view setting.
+// Add ?type=forest, ?type=urban or ?type=moon to check the other maps.
+const type=new URLSearchParams(location.search).get('type')||'hills';
+if(!['hills','forest','urban','moon'].includes(type))throw Error('Unknown map');
 const summary=document.querySelector('#summary');
+if(type!=='hills'){
+ document.title=document.querySelector('h1').textContent=(type==='moon'?'Lunar':type)+' · Photographic followed by Photo lab';
+ summary.textContent='Preparing five round comparisons…';
+}
 const game=document.querySelector('#game');
 const render=GridReferenceThree.render;
 let progress, busy=false;
@@ -31,7 +38,7 @@ async function compare(){
  try{
   // Check two fixed eastward views for grass and tree occlusion before
   // the five rounds created by the game without changing the active answer.
-  for(let i=-2;i<5;i++){
+  for(let i=type==='hills'?-2:0;i<5;i++){
    const target=progress.target;
    const title=document.createElement('p'),pair=document.createElement('section');
    title.textContent=i===-2?'A4 east · stream bank':i===-1?'A2 east · tree canopy':target;
@@ -76,14 +83,14 @@ async function compare(){
    button('dirs').querySelector('[data-d="'+dir+'"]').click();
    button('confirm').click();button('next').click();
   }
-  summary.textContent='Passed the canopy, stream and five round comparisons';
+  summary.textContent=type==='hills'?'Passed the canopy, stream and five round comparisons':'Passed five round comparisons';
  }catch(error){summary.textContent='Failed · '+error.message;console.error(error)}
  finally{GridReferenceThree.render=render;restore()}
 }
 const key="puzzle-pocket-grid-view-mode",old=localStorage.getItem(key);
 function restore(){if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old)}
 localStorage.setItem(key,"classic");
-mountGridReference(game,{type:'hills',seed:'HillsTest',n:8,mode:'random',
+mountGridReference(game,{type,seed:type==='hills'?'HillsTest':'LandTest',n:8,mode:'random',
  onProgress:p=>{progress=p;if(!busy)setTimeout(compare,0)},onError:e=>{restore();summary.textContent="Failed · "+e}});
 restore();
 </script>

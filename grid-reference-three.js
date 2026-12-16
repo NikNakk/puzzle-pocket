@@ -198,16 +198,22 @@ function makeEngine(T){
  function seeded(seed){let h=2166136261;for(let c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return ()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296}}
  function landscapeSky(w){
   const grey=lab&&atmosphere(w).weather==='overcast';
-  const key=lab?(grey?'hills-grey':'hills-fair'):w.type;if(envs.has(key))return envs.get(key);
+  const key=lab?(w.type==='moon'?'lunar-vacuum':grey?'hills-grey':'hills-fair'):w.type;if(envs.has(key))return envs.get(key);
   const c=document.createElement('canvas'),ctx=c.getContext('2d'),r=seeded('sky/'+key),field=Array.from({length:32*16},r);
   const noise=(x,y)=>{let a=Math.floor(x),b=Math.floor(y),u=x-a,v=y-b;u=u*u*(3-2*u);v=v*v*(3-2*v);let g=(i,j)=>field[((j%16+16)%16)*32+((i%32+32)%32)];return (g(a,b)*(1-u)+g(a+1,b)*u)*(1-v)+(g(a,b+1)*(1-u)+g(a+1,b+1)*u)*v};
   // Project the panorama onto a cloud layer. Adjacent azimuths meet at the seam.
-  const width=lab?1024:512,height=width/2;c.width=width;c.height=height;
+  const width=lab&&w.type!=='moon'?1024:512,height=width/2;c.width=width;c.height=height;
   const pixels=ctx.createImageData(width,height);
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-   let lat=Math.PI*(.5-y/(height-1)),e=Math.max(0,Math.sin(lat)),k=(y*width+x)*4,moon=key==='moon';
+   let lat=Math.PI*(.5-y/(height-1)),e=Math.max(0,Math.sin(lat)),k=(y*width+x)*4,moon=w.type==='moon';
    let zen=moon?[7,10,19]:[69,125,181],horizon=moon?[12,15,23]:[201,218,225],land=moon?[78,75,78]:[110,109,94];
    let t=Math.pow(e,.55),cloud=moon?0:Math.max(0,Math.min(1,(.65*noise(x/22,y/10)+.25*noise(x/8,y/5)+.10*noise(x/3,y/2)-.51)*4.5))*Math.min(1,e*4)*(1-.25*e);
+   if(lab&&moon){
+    // Sunlit regolith exposes against black sky. The lower hemisphere
+    // contributes neutral reflected light to shaded metal.
+    const v=lat>=0?0:129;
+    pixels.data.set([v,v,v,255],k);continue;
+   }
    if(lab&&lat>=0){
     const az=x/width*2*Math.PI,d=2.3*Math.cos(lat)/(e+.085);
     let u=d*Math.cos(az),v=d*Math.sin(az),f=0,amp=.51;
@@ -250,7 +256,8 @@ function makeEngine(T){
    const r=seeded(w.seed+'/tree-shape/v3/'+o.id),base=w.H(o.x,o.z),pine=o.t==='pine',color=new T.Color(o.c),a=o.a,b=o.b,h=o.h,phase=r()*6.283;
    const season=atmosphere(w).season;if(!pine&&season==='autumn')color.lerp(new T.Color('#ac8d4c'),.36);if(!pine&&season==='winter')color.lerp(new T.Color('#8d9774'),.24);
    // A separate stream keeps the existing branch layout and other objects stable.
-   const tips=lab?seeded(w.seed+'/leaf-tips/'+o.id):null;
+   // Extra sprays can change which pines qualify as clues in dense woodland.
+   const tips=lab&&w.type!=='forest'?seeded(w.seed+'/leaf-tips/'+o.id):null;
    const branch=(start,end,rad)=>{let d=end.clone().sub(start);if(d.lengthSq()<1e-8)return;branches.push({id:o.id,mid:start.clone().addScaledVector(d,.5),rot:new T.Quaternion().setFromUnitVectors(up,d.clone().normalize()),len:d.length(),rad,color:new T.Color('#795d45').multiplyScalar(.70+r()*.42)})};
    const leanX=(r()-.5)*a*.18,leanZ=(r()-.5)*b*.18,crownWidth=.84+r()*.16;
    const tiers=pine?[[.25,.70],[.40,.65],[.55,.49],[.69,.35],[.81,.22],[.91,.09]]:[[.42,.46],[.54,.72],[.67,.75],[.79,.55],[.89,.31]];
@@ -263,7 +270,7 @@ function makeEngine(T){
      const fuller=w.type==='forest'&&height>.40?1.22:1;
      const width=(pine?.18:.25)*(.77+r()*.35)*fuller,sy=(pine?h*(.025+r()*.018):h*(.055+r()*.040))*fuller;
      clusters.push({id:o.id,x,y,z,sx:a*width*(.8+r()*.35),sy,sz:b*width*(.8+r()*.35),q,color:color.clone().multiplyScalar(.66+r()*.47)});
-     if(lab){
+     if(tips){
       // Place folded leaf sprays around the outside of each branch tip.
       // Real triangles participate in the ID pass, including the gaps.
       const tip=clusters[clusters.length-1];
@@ -414,14 +421,19 @@ function makeEngine(T){
    if(r()>patch||!clear(x,z))continue;
    let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);if(!moon)h*=.65+.40*ctx.green;
    let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
-   if(lab){
+   if(lab&&!moon){
     // One continuous patch pattern controls colour, height and spread.
     // Keep the longest blades back from roads and steep exposed rock.
     const growth=smoothstep(.14,.85,ctx.patch)*ctx.green;
-    h*=.83+.68*growth;
+    h*=(urban?.56:forest?.78:1)*(.83+.68*growth);
     h=Math.min(h,.048,Math.max(.012,ctx.distance*.68));
     c.lerp(new T.Color('#527135'),growth*.60);
     c.lerp(new T.Color('#b5aa68'),.06+.33*(1-ctx.patch)).multiplyScalar(.54+.33*ctx.green);
+   }
+   if(lab&&moon){
+    // Break up the uniform gravel field without moving the mapped boulders.
+    h*=.32+.58*ctx.patch;
+    c.lerp(new T.Color('#aba9a7'),.42);
    }
    rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:c.multiplyScalar(.87+r()*.30)});
   }
@@ -451,7 +463,7 @@ function makeEngine(T){
    }
    geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
   }
-  if(lab){
+  if(lab&&!moon){
    const normal=geo.attributes.normal;
    for(let i=0;i<normal.count;i++){
     const a=Math.floor(i/5)*2.39996;
@@ -460,7 +472,7 @@ function makeEngine(T){
   }
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:!moon,roughness:1,envMapIntensity:.12}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
   // Thin grass transmits light. Use the same sky-facing normal on both faces.
-  if(lab){
+  if(lab&&!moon){
    mat.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
      '#include <normal_fragment_begin>\n if(!gl_FrontFacing)normal=-normal;');
@@ -706,13 +718,26 @@ function makeEngine(T){
    m.addEventListener('dispose',()=>profile.dispose());
    m.onBeforeCompile=shader=>{
     shader.uniforms.grProfile={value:profile};
+    shader.uniforms.lunar={value:w.type==='moon'};
+    shader.uniforms.street={value:w.type==='urban'};
     shader.uniforms.grExtent={value:w.n};
     shader.vertexShader='varying vec2 grXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n grXZ=position.xz;');
-    shader.fragmentShader=hillNoise+'varying vec2 grXZ;uniform sampler2D grProfile;uniform float grExtent;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    shader.fragmentShader=hillNoise+'varying vec2 grXZ;uniform sampler2D grProfile;uniform float grExtent;uniform bool lunar,street;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
      float d=texture2D(grProfile,grXZ/grExtent).r;
      float grain=dot(texture2D(map,grXZ*6.7).rgb,vec3(.213,.715,.072));
      float rut=1.-smoothstep(.045,.22,abs(d-.50+.09*(grain-.3)));
      float edge=.55*hillNoise(grXZ*11.)+.30*hillNoise(grXZ*39.)+.15*hillNoise(grXZ*120.);
+     if(lunar){
+      // Pale compacted shoulders frame two dark parallel tyre impressions.
+      float rim=smoothstep(.70,.9,d)*(1.-smoothstep(.9,1.,d));
+      float grit=hillNoise(grXZ*230.);
+      float dust=(.38+.48*grain+.42*edge+.52*grit)*(1.-.64*rut+.48*rim);
+      diffuseColor.rgb=vec3(dust)*vec3(1.03,1.,.96);
+     }else if(street){
+      float repairs=smoothstep(.43,.68,hillNoise(grXZ*2.3));
+      float asphalt=(.51+.72*grain+.18*repairs)*(1.-.15*rut-.23*smoothstep(.78,1.,d));
+      diffuseColor.rgb=vec3(asphalt);
+     }else{
      float worn=d+.36*(edge-.45)+.17*(grain-.35);
      // Share the adjoining soil's scale and tint along the outer margin.
      // Only vary material colour, keeping the full road surface at junctions.
@@ -723,7 +748,8 @@ function makeEngine(T){
      vec3 gravel=mix(vec3(.47,.395,.295),diffuseColor.rgb,.57);
      gravel*=clamp(.82+.59*grain,.76,1.35)*(1.-.22*rut);
      gravel*=.86+.30*edge;
-     diffuseColor.rgb=mix(gravel,mix(soil,vec3(.38,.34,.20),.35)/mix(vColor.rgb,vec3(1.),.35),verge);`);
+     diffuseColor.rgb=mix(gravel,mix(soil,vec3(.38,.34,.20),.35)/mix(vColor.rgb,vec3(1.),.35),verge);
+     }`);
    };
    m.customProgramCacheKey=()=> 'hills-track-v1';return m;
   }
@@ -731,7 +757,7 @@ function makeEngine(T){
   return m;
  }
  function trackColor(w){
-  return new T.Color(w.type==='moon'?'#64616a':w.type==='urban'?'#676e74':w.type==='forest'?'#ddc5a1':'#dfcca5');
+  return new T.Color(w.type==='moon'?(lab?'#706f6d':'#64616a'):w.type==='urban'?'#676e74':w.type==='forest'?'#ddc5a1':'#dfcca5');
  }
 
  function buildHorizon(w){
@@ -740,13 +766,16 @@ function makeEngine(T){
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:1,envMapIntensity:.16}),mesh=new T.Mesh(geo,mat);
   // Continue the moorland texture onto distant slopes without adding clues.
   if(lab){
-   mat.map=photoTextures.get('moor')?.map||texture('moor').map;
+   const surface={forest:'forestfloor',urban:'ground',moon:'dust',hills:'moor'}[w.type];
+   mat.customProgramCacheKey=()=> 'lab-horizon-'+w.type;
+   mat.map=photoTextures.get(surface)?.map||texture(surface).map;
    mat.onBeforeCompile=shader=>{
     shader.fragmentShader=hillNoise+shader.fragmentShader.replace('#include <map_fragment>',`
      vec3 turf=texture2D(map,vMapUv*17.).rgb;
      float patches=hillNoise(vMapUv*6.)*.65+hillNoise(vMapUv*24.)*.35;
      float grain=dot(turf,vec3(.213,.715,.072));
-     diffuseColor.rgb*=mix(vec3(.74,.74,.58),vec3(1.28,1.06,.91),patches)*(.51+1.48*grain);`);
+     diffuseColor.rgb*=mix(vec3(.74,.74,.58),vec3(1.28,1.06,.91),patches)*(.51+1.48*grain);
+     ${w.type==='moon'?'diffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.21,.72,.07)));':''}`);
    };
   }
   mesh.userData.localMaterial=true;root.add(mesh);woodlandBackdrop(w,data);
@@ -791,7 +820,8 @@ function makeEngine(T){
  `;
  function terrainMaterial(kind,w){
   const m=mat(kind).clone(),photo=!!(usePhoto&&photoTextures.get(kind)),moon=w.type==='moon',forest=w.type==='forest',urban=w.type==='urban';
-  const soil=(usePhoto&&photoTextures.get('road')?.map)||texture('road').map,stone=(usePhoto&&photoTextures.get('rock')?.map)||texture('rock').map;
+  // A previous visit to Hills must not tint lunar dust or urban lawns.
+  const soil=lab&&(moon||urban)?m.map:(usePhoto&&photoTextures.get('road')?.map)||texture('road').map,stone=(usePhoto&&photoTextures.get('rock')?.map)||texture('rock').map;
   m.onBeforeCompile=shader=>{
    shader.uniforms.grSoil={value:soil};shader.uniforms.grStone={value:stone};shader.uniforms.grPhoto={value:photo?1:0};shader.uniforms.grMoon={value:moon?1:0};shader.uniforms.grForest={value:forest?1:0};shader.uniforms.grUrban={value:urban?1:0};
    shader.vertexShader='attribute vec3 grCover; varying vec3 vGrCover; varying vec2 vGrXZ;\n'+shader.vertexShader;
@@ -831,14 +861,25 @@ function makeEngine(T){
      vec3 grBase=mix(diffuseColor.rgb,detail*diffuse*vColor.rgb,.30);
      float cover=.55*hillNoise(vGrXZ*1.8)+.30*hillNoise(vGrXZ*6.7)+.15*hillNoise(vGrXZ*24.);
      float lush=smoothstep(.24,.77,cover);
+     if(grMoon>.5){
+      float grey=dot(grBase,vec3(.213,.715,.072));
+      grBase=vec3(grey)*mix(.68,1.12,cover);
+      grGreen=0.;grWear=0.;
+     }else{
      grBase*=mix(.70,1.08,mottling);
      grBase*=mix(vec3(.94,.85,.72),vec3(.59,.82,.50),lush);
      grGreen*=.65+.44*lush;
      grGreen=clamp(grGreen+.47*(mottling-.5),0.,1.);
-     grWear=smoothstep(.21,.99,grWear+.38*(mottling-.5));`)
+     grWear=smoothstep(.21,.99,grWear+.38*(mottling-.5));
+     if(grForest>.5){
+      grGreen*=.34+.28*lush;
+      grBase=mix(grBase,detail*vec3(.64,.50,.34),.56);
+     }
+     }`)
      .replace('diffuseColor.rgb=grBase;',`
       float contact=texture2D(grLight,vGrXZ/grSize).r;
-      diffuseColor.rgb=grBase*contact*mix(vec3(1.),vec3(.74,.96,.68),lush*grGreen);`)
+      diffuseColor.rgb=grBase*contact*mix(vec3(1.),vec3(.74,.96,.68),lush*grGreen);
+      if(grMoon>.5)diffuseColor.rgb=vec3(dot(diffuseColor.rgb,vec3(.213,.715,.072)));`)
      .replace('grPhoto*grGreen*.92','grPhoto*grGreen*.75')
      .replace('vec3(.67,1.23,.49)','vec3(.70,1.23,.43)');
    };
@@ -1085,7 +1126,7 @@ function makeEngine(T){
  }
  // Project stone in world space so adjoining facets share the same grain.
  // Only the shading changes. Keep the original positions and object IDs.
- function uplandMaterial(kind){
+ function uplandMaterial(kind,w){
   // Reuse the rock grain for limewash and the existing timber for boarding.
   const m=mat(kind==='limewash'?'rock':kind).clone();
   if(kind==='limewash'){
@@ -1110,10 +1151,11 @@ function makeEngine(T){
    m.normalMap=null;m.roughnessMap=null;m.bumpMap=null;m.roughness=.88;
   }
   m.onBeforeCompile=shader=>{
+   shader.uniforms.airless={value:w.type==='moon'};
    const vary='varying vec3 hillPos,hillNormal;\n';
    shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n hillPos=position;hillNormal=normal;');
-   shader.fragmentShader=vary+shader.fragmentShader;
+   shader.fragmentShader='uniform bool airless;\n'+vary+shader.fragmentShader;
    if(stone){
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
      vec3 coord=hillPos*2.65;
@@ -1123,6 +1165,7 @@ function makeEngine(T){
        texture2D(map,coord.xz).rgb*weights.y+texture2D(map,coord.xy).rgb*weights.z;
      float relief=dot(mineral,vec3(.213,.715,.072));
      float moss=smoothstep(.23,.65,texture2D(map,hillPos.xz*.83).g)*smoothstep(.15,.85,hillNormal.y);
+     if(airless){moss=0.;mineral=vec3(relief);}
      diffuseColor.rgb*=mineral*mix(vec3(1.),vec3(.81,.95,.48),moss*.72);`)
      .replace('#include <normal_fragment_maps>',`
       vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
@@ -1147,7 +1190,7 @@ function makeEngine(T){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.concat(w.features||[]).map(o=>[o.id,o])),climate=atmosphere(w);
   const finishes=new Map();
-  if(lab)for(const o of w.objects){
+  if(lab&&w.type==='hills')for(const o of w.objects){
    const r=seeded(w.seed+'/finish/'+o.id)();
    if(o.t==='cabin')finishes.set(o.id,r<.6?'timber':'limewash');
    if(o.t==='windmill'&&r<.55)finishes.set(o.id,'limewash');
@@ -1158,7 +1201,7 @@ function makeEngine(T){
    for(let j=1;j<f.v.length-1;j++){
     let a=f.v[0],b=f.v[j],c=f.v[j+1];
     if(o&&(o.t==='tree'||o.t==='pine')&&classify(w,f,o,{y:0})==='leaves'){
-     const crown=lab?.36:w.type==='forest'?.88:.70;
+     const crown=w.type==='forest'?.88:lab?.36:.70;
      const taper=v=>[o.x+(v[0]-o.x)*crown,v[1],o.z+(v[2]-o.z)*crown];a=taper(a);b=taper(b);c=taper(c);
     }
     let n=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
@@ -1195,6 +1238,10 @@ function makeEngine(T){
       const s=climate.season;if(s==='autumn'||s==='winter')shade.lerp(new T.Color(s==='autumn'?'#a29665':'#a5aa91'),s==='autumn'?.16:.23);
      }
      if(w.enhanced&&kind==='leaves'&&o?.t==='tree'&&(climate.season==='autumn'||climate.season==='winter'))shade.lerp(new T.Color(climate.season==='autumn'?'#ac8d4c':'#8d9774'),climate.season==='autumn'?.36:.24);
+     if(lab&&w.type==='urban'&&o&&kind==='brick'){
+      // Retain the hue used as a map clue, with a darker plinth.
+      shade.lerp(new T.Color('#b69f88'),.15).multiplyScalar(.68+.32*smoothstep(0,.17,v[1]));
+     }
      if(kind==='limewash')shade.lerp(new T.Color('#e2ddca'),.47);
      if(lab&&kind==='timber')shade.lerp(new T.Color('#8d6345'),.45);
      if(lab&&o&&['windmill','tower','cabin'].includes(o.t)&&source==='brick'){
@@ -1233,10 +1280,10 @@ function makeEngine(T){
    if(g.land)geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
    const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber'].includes(g.kind);
    const surface=['channel','sail','millDoor'].includes(g.kind);
-   const material=g.kind==='millDoor'?millDoorMaterial():g.kind==='channel'?streamMaterial(w):g.kind==='sail'?sailMaterial():g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind):mat(g.kind);
+   const material=g.kind==='millDoor'?millDoorMaterial():g.kind==='channel'?streamMaterial(w):g.kind==='sail'?sailMaterial():g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind,w):mat(g.kind);
    let m=new T.Mesh(geo,material);if(g.land||g.track||weathered||surface)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
-  buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);if(!lab)contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
+  buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);if(!lab||w.type==='urban'||w.type==='moon')contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
   Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.intensity=climate.hemi;sun.intensity=climate.sun;sun.color.setHex(climate.light);
@@ -1251,7 +1298,12 @@ function makeEngine(T){
   sun.shadow.radius=lab?(climate.weather==='overcast'?3.4:1.85):2;
   sun.shadow.intensity=lab?(climate.weather==='overcast'?.58:.88):1;
   renderer.toneMappingExposure=lab?.95:1.13;
-  if(lab){
+  if(lab&&w.type==='moon'){
+   // No haze, vegetation or amber sunlight. Preserve contrast in deep shadows.
+   sun.color.setHex(0xfffdf8);sun.position.y=extent*.67;
+   sun.intensity=3.65;hemi.intensity=.54;scene.environmentIntensity=.95;
+   sun.shadow.radius=.78;sun.shadow.intensity=1;
+  }else if(lab){
    const grey=climate.weather==='overcast';
    // Keep foreground contrast while cooling distant ridges and buildings.
    scene.fog=new T.FogExp2(grey?0xcad2d4:0xb6cadd,grey?.091:.071);
@@ -1259,12 +1311,19 @@ function makeEngine(T){
    // Lower-angle sunlight lengthens shadows without changing their bearing.
    sun.position.y=extent*(grey?.95:.72);
    scene.environmentIntensity=grey?.86:.59;
+   if(w.type==='forest'){
+    scene.fog=new T.FogExp2(0xbacac6,grey?.11:.080);
+    hemi.intensity=grey?1.46:1.12;sun.intensity=grey?.9:2.55;
+   }else if(w.type==='urban'){
+    scene.fog=new T.FogExp2(0xc4d3dd,grey?.067:.049);
+    hemi.intensity=grey?1.6:1.31;
+   }
   }
   current=w;auditCache.delete(w);renderer.shadowMap.needsUpdate=true;
  }
  function render(w,p,dst,photographic=false,experimental=false){
   usePhoto=photographic;
-  lab=experimental&&photographic&&w.type==='hills';
+  lab=experimental&&photographic;
   if(lost||renderer.getContext().isContextLost())throw Error('Three.js context lost');
   // Render at the actual displayed pixel density, rather than enlarging a 720px image.
   const gl=renderer.getContext(),limit=Math.min(1920,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
