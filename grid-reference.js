@@ -302,7 +302,7 @@ function contrast(a,b){let unused=b.visible.slice(),miss=0;for(let f of a.visibl
 function verify(w,dirs=[0,1,2,3]){let views=[];for(let p of w.positions)for(let dir of dirs)views.push(signature(w,{...p,dir}));return views.filter(a=>a.ok&&views.every(b=>a===b||contrast(a,b)>=2))}
 let world,pool=[],target,selected,heading,streak=0,num=0,used=new Set(),locked=false,busy=false,daily=opts.mode!=='random',guesses=0;
 // Dailies before this date keep their original rules, views and validation, so archive results stay valid.
-const seedDay=(opts.seed||'').match(/^Puzzle Pocket\/grid\/v1\/(\d{4}-\d{2}-\d{2})\//)?.[1],fresh=!seedDay||seedDay>='2026-12-17',scored=fresh&&daily,tier=opts.n<=6?0:opts.n<=8?1:2,DIRS=fresh&&tier===2?[0,.5,1,1.5,2,2.5,3,3.5]:[0,1,2,3],VIEWS=5;
+const seedDay=(opts.seed||'').match(/^Puzzle Pocket\/grid\/v1\/(\d{4}-\d{2}-\d{2})\//)?.[1],fresh=!seedDay||seedDay>='2026-12-17',scored=fresh,tier=opts.n<=6?0:opts.n<=8?1:2,DIRS=fresh&&tier===2?[0,.5,1,1.5,2,2.5,3,3.5]:[0,1,2,3],VIEWS=5;
 let results=[],look=0,looked=false;
 const LABELS={cabin:'cabin',tower:'tower',windmill:'windmill',tree:'broadleaf tree',pine:'pine',rock:'rock',pond:'pond',habitat:'habitat dome',module:'module',solar:'solar array',antenna:'antenna',crater:'crater',flat:'flat-roofed building',gable:'pitched-roof building',stream:'stream',bridge:'bridge',wall:'stone wall',fence:'fence'};
 const label=t=>t==='tower'&&opts.type==='forest'?'watchtower':t==='tree'&&opts.type==='urban'?'tree':LABELS[t]||t;

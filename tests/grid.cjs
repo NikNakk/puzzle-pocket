@@ -14,7 +14,7 @@ const $=id=>els['#g2-'+id];
 const options={n,type,seed,mode,onProgress:p=>last=p,onError:e=>assert.fail(e)};
 mount(elm(),options);
 assert.ok(last);
-let fresh=date>='2026-12-17';
+let fresh=mode==='random'||date>='2026-12-17';
 for(let i=0;i<(fresh?5:3);i++){
  if(i===1&&fresh){
   $('lookl').onclick();
@@ -47,4 +47,6 @@ for(let l=0;l<12;l++){
  test(l,'2026-12-17');
 }
 for(let day of ['08','12','16'])test(9,'2027-01-'+day);
+// Random maps are scored too (their seeds carry no date).
+for(let l=0;l<12;l+=4)test(l,'random-'+l,'random');
 console.log('Grid Reference checks passed');
