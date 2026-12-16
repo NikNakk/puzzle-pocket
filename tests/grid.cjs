@@ -13,6 +13,8 @@ els={};dirs=Array.from({length:8},(_,i)=>({dataset:{d:i/2},classList:{toggle:noo
 const $=id=>els['#g2-'+id];
 const options={n,type,seed,mode,onProgress:p=>last=p,onError:e=>assert.fail(e)};
 mount(elm(),options);
+assert.equal($('lab').hidden,false);
+assert.equal(typeof $('lab').onclick,'function');
 assert.ok(last);
 let fresh=mode==='random'||date>='2026-12-17';
 for(let i=0;i<(fresh?5:3);i++){
