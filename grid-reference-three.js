@@ -271,6 +271,12 @@ function makeEngine(T){
    }
   }
   const obj=new T.Object3D(),make=(geo,rows,material,fn,shadows=true)=>{if(!rows.length){geo.dispose();material.dispose();return}let m=new T.InstancedMesh(geo,material,rows.length);rows.forEach((v,i)=>{fn(v,obj);obj.updateMatrix();m.setMatrixAt(i,obj.matrix);m.setColorAt(i,v.color)});geo.setAttribute('grInstanceId',new T.InstancedBufferAttribute(new Float32Array(rows.map(v=>v.id||0)),1));m.castShadow=shadows;m.receiveShadow=true;root.add(m)};
+  if(lab){
+   for(const group of [clusters,leaves])for(const t of group){
+    const variation=.5+.5*Math.sin(t.x*31+t.z*21+t.y*17);
+    t.color.lerp(new T.Color('#a8ad58'),variation*.23).multiplyScalar(.86+.31*variation);
+   }
+  }
   make(leafGeo,clusters,new T.MeshStandardMaterial({...texture('leaves'),roughness:.96,bumpScale:.004,envMapIntensity:.16}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(.21,v.q,.35);m.scale.set(v.sx,v.sy,v.sz)});
   make(branchGeo,branches,new T.MeshStandardMaterial({...texture('bark'),roughness:1,bumpScale:.003}), (v,m)=>{m.position.copy(v.mid);m.quaternion.copy(v.rot);m.scale.set(v.rad,v.len,v.rad)});
   make(spray,leaves,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.95,envMapIntensity:.15}), (v,m)=>{m.position.set(v.x,v.y,v.z);m.rotation.set(v.tilt,v.q,v.tilt*.65);m.scale.set(v.s,v.s,v.s)},false);
@@ -288,6 +294,10 @@ function makeEngine(T){
      let u=m*span*.48,k=.11+j*(o.h-.12)/rowsN,ww=span*.22,hh=Math.min(.13,o.h*.24);
      // Match the original windows, now with projecting sills and lintels.
      let local=(k,depth,width,height,color)=>{if(side%2)add((side===1?1:-1)*(dep+depth),u,k,.017,height,width,color);else add(u,(side===0?-1:1)*(dep+depth),k,width,height,.017,color)};
+     if(lab){
+      local(k+hh*.56,.013,ww*2-.018,.005,trim);
+      local(k+hh+.017,.004,ww*2+.018,.009,dark);
+     }
      local(k-.009,.012,ww*2+.024,.014,trim);local(k+hh+.006,.010,ww*2+.012,.011,col.clone().multiplyScalar(.80));
     }
    }
@@ -341,7 +351,8 @@ function makeEngine(T){
    let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);if(!moon)h*=.65+.40*ctx.green;
    let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
    if(lab){
-    c.lerp(new T.Color('#b6b568'),.44).multiplyScalar(1.22);
+    // Blend grass into the local sward, with straw tips on drier patches.
+    c.lerp(new T.Color('#b5aa68'),.12+.40*(1-ctx.patch)).multiplyScalar(.86+.21*ctx.green);
    }
    rows.push({x,z,y:H(x,z)+(urban?.005:0)-.002,h,angle:r()*Math.PI*2,c:c.multiplyScalar(.87+r()*.30)});
   }
@@ -352,7 +363,9 @@ function makeEngine(T){
    // Curved tapered blades in several orientations, with dark bases and bright tips.
    const p=[],colors=[],idx=[];
    for(let i=0;i<8;i++){let a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx,root=.05+(i%3)*.045,tip=.32+(i%4)*.13,height=.56+(i%4)*.15,offset=p.length/3;
-    for(let [dist,y,width] of [[root,0,.038],[root+.10,height*.55,.030],[tip,height,0]])for(let side of [-1,1]){p.push(dx*dist+sx*width*side,y,dz*dist+sz*width*side);let k=.55+.45*y;colors.push(k,k,k)}
+    for(let [dist,y,width] of [[root,0,.038],[root+.10,height*.55,.030],[tip,height,0]])for(let side of [-1,1]){p.push(dx*dist+sx*width*side,y,dz*dist+sz*width*side);let k=.55+.45*y;
+     if(lab)colors.push(k*(.76+.45*y),k*(.88+.17*y),k*(.71+.31*y));
+     else colors.push(k,k,k)}
     idx.push(offset,offset+1,offset+2,offset+1,offset+3,offset+2,offset+2,offset+3,offset+4,offset+3,offset+5,offset+4);
    }
    geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
@@ -803,6 +816,24 @@ function makeEngine(T){
     }else if(o.t==='habitat'){local(0,0,.09,o.a*1.65,.025,o.b*1.65,'#737b83');for(let sign of [-1,1])local(sign*o.a*.63,0,.065,.045,.10,.045,'#a6a7ae')}
    }
   }else if(w.type==='hills'){
+   // Follow the mill's tapered shell. Windows sit below the axle, within
+   // the existing footprint and use the parent ID in the visibility pass.
+   if(lab&&!w.classic)for(const o of w.objects.filter(o=>o.t==='windmill')){
+    for(let side=0;side<4;side++){
+     const a=o.ang+side*Math.PI/2,dx=Math.sin(a),dz=-Math.cos(a);
+     const pane=(h,r,width,height,depth,colour)=>
+      add(o.x+dx*r,w.H(o.x,o.z)+h,o.z+dz*r,width,height,depth,-a,colour,o.id);
+     for(const level of [.31,.62]){
+      const radius=o.a*(level<.48?1.04-.16*level/.48:.88-.18*(level-.48)/.37);
+      const h=level*o.h;
+      pane(h,radius-.002,.078,.121,.024,'#554d3e');
+      pane(h,radius+.009,.059,.101,.009,'#344452');
+      pane(h-.056,radius+.012,.087,.012,.029,'#c5bca7');
+      pane(h+.008,radius+.015,.065,.006,.005,'#c5bca7');
+      pane(h,radius+.015,.006,.103,.005,'#c5bca7');
+     }
+    }
+   }
    for(let o of w.objects.filter(o=>o.t==='rock')){
     // Granite chips beside the parent boulder, not separate mapped objects.
     for(let k=0;k<3;k++){let a=r()*Math.PI*2,d=o.a*(.77+r()*.12),x=o.x+Math.cos(a)*d,z=o.z+Math.sin(a)*d;add(x,H(x,z)+.004,z,.032+r()*.025,.022,.026+r()*.018,a,'#858279',o.id)}
@@ -814,6 +845,52 @@ function makeEngine(T){
   rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.ang,v.tilt||0);obj.scale.set(v.sx,v.sy,v.sz);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(v.color));});mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  }
 
+ // Project stone in world space so adjoining facets share the same grain.
+ // Only the shading changes. Keep the original positions and object IDs.
+ function uplandMaterial(kind){
+  const m=mat(kind).clone();
+  if(kind==='glass'){
+   m.roughness=.12;m.envMapIntensity=.85;m.metalness=.32;
+   return m;
+  }
+  const stone=kind==='rock';
+  if(stone){
+   // The original tangent basis changes at every facet. Derive relief from
+   // the blended colour instead, so the seams don't reappear in highlights.
+   m.normalMap=null;m.roughnessMap=null;m.bumpMap=null;m.roughness=.88;
+  }
+  m.onBeforeCompile=shader=>{
+   const vary='varying vec3 hillPos,hillNormal;\n';
+   shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n hillPos=position;hillNormal=normal;');
+   shader.fragmentShader=vary+shader.fragmentShader;
+   if(stone){
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+     vec3 coord=hillPos*2.65;
+     vec3 weights=pow(abs(normalize(hillNormal)),vec3(3.));
+     weights/=max(.001,weights.x+weights.y+weights.z);
+     vec3 mineral=texture2D(map,coord.zy).rgb*weights.x+
+       texture2D(map,coord.xz).rgb*weights.y+texture2D(map,coord.xy).rgb*weights.z;
+     float relief=dot(mineral,vec3(.213,.715,.072));
+     float moss=smoothstep(.23,.65,texture2D(map,hillPos.xz*.83).g)*smoothstep(.15,.85,hillNormal.y);
+     diffuseColor.rgb*=mineral*mix(vec3(1.),vec3(.81,.95,.48),moss*.72);`)
+     .replace('#include <normal_fragment_maps>',`
+      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+      vec3 sx=cross(dy,normal),sy=cross(normal,dx);
+      float det=dot(dx,sx);
+      vec3 grad=(sx*dFdx(relief)+sy*dFdy(relief))*sign(det);
+      normal=normalize(normal-.002*grad/max(abs(det),1.e-9));`);
+   }else{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+     vec2 st=vec2(hillPos.x+hillPos.z,hillPos.y);
+     float stains=texture2D(map,st*vec2(1.41,.42)).g;
+     float flecks=texture2D(map,st*vec2(2.37,1.6)).g;
+     diffuseColor.rgb*=.79+.22*stains+.13*flecks;`);
+   }
+  };
+  m.customProgramCacheKey=()=> 'upland-'+kind;
+  return m;
+ }
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.concat(w.features||[]).map(o=>[o.id,o])),climate=atmosphere(w);
@@ -834,6 +911,9 @@ function makeEngine(T){
     const scale=scales[kind]||1;
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
     let tangent=new T.Vector3(n.z,0,-n.x);if(tangent.lengthSq()<.01)tangent.set(1,0,0);tangent.normalize();
+    const mill=lab&&o?.t==='windmill'&&!w.classic&&kind==='brick'&&
+     f.v.every(p=>Math.hypot(p[0]-o.x,p[2]-o.z)<=o.a*1.05&&p[1]<=w.H(o.x,o.z)+o.h*.86)&&
+     f.v.some(p=>Math.hypot(p[0]-o.x,p[2]-o.z)<o.a*.99);
     for(let v of [a,b,c]){
      g.p.push(...v);g.ids.push(f.id||0);if(f.kind==='terrain'){const e=.025,nn=new T.Vector3(w.H(v[0]-e,v[2])-w.H(v[0]+e,v[2]),2*e,w.H(v[0],v[2]-e)-w.H(v[0],v[2]+e)).normalize();g.n.push(nn.x,nn.y,nn.z)}else g.n.push(n.x,n.y,n.z);// Photographs already contain calibrated colour; avoid multiplying by the full original tint. Keep some landmark colour and face shading.
      let shade=usePhoto&&photoTextures.get(kind)?col.clone().lerp(new T.Color(0xffffff),o?.t==='rock'?.55:.86):col.clone();
@@ -844,17 +924,40 @@ function makeEngine(T){
       const s=climate.season;if(s==='autumn'||s==='winter')shade.lerp(new T.Color(s==='autumn'?'#a29665':'#a5aa91'),s==='autumn'?.16:.23);
      }
      if(w.enhanced&&kind==='leaves'&&o?.t==='tree'&&(climate.season==='autumn'||climate.season==='winter'))shade.lerp(new T.Color(climate.season==='autumn'?'#ac8d4c':'#8d9774'),climate.season==='autumn'?.36:.24);
+     if(lab&&o&&['windmill','tower','cabin'].includes(o.t)&&kind==='brick'){
+      const height=v[1]-w.H(o.x,o.z);
+      shade.multiplyScalar(.62+.38*smoothstep(-.03,.19,height));
+     }
      if(track)shade=trackColor(w).multiplyScalar(.94+.06*Math.sin(v[0]*13.1+v[2]*9.7));
      else if(o&&w.type==='forest'&&(o.t==='cabin'||o.t==='tower')&&(kind==='timber'||kind==='timbervertical'))shade.lerp(new T.Color(o.t==='tower'?'#887354':'#997454'),.27);
      g.c.push(shade.r,shade.g,shade.b);
-     if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
+     // Join the brick courses around the round shell using an integral
+     // number of repeats. Unwrap each triangle across the angle seam.
+     if(mill){
+      const turn=p=>Math.atan2(p[2]-o.z,p[0]-o.x)/(2*Math.PI),u=turn(v);
+      g.uv.push((u+Math.round(turn(a)-u))*7,(v[1]-w.H(o.x,o.z))*5.6);
+     }else if(f.kind==='terrain'||f.kind==='grass'||f.kind==='track'||Math.abs(n.y)>.65)g.uv.push(v[0]*scale,v[2]*scale);else g.uv.push((v[0]*tangent.x+v[2]*tangent.z)*scale,v[1]*scale);
     }
    }
   }
   for(let g of groups.values()){
+   // Partially average adjacent stone normals, retaining the larger fractures.
+   if(lab&&g.kind==='rock'&&g.object){
+    const sums=new Map(),keys=[];
+    for(let i=0;i<g.p.length;i+=3){
+     const key=g.ids[i/3]+'/'+g.p.slice(i,i+3).join(',');
+     keys.push(key);
+     if(!sums.has(key))sums.set(key,new T.Vector3());
+     sums.get(key).add(new T.Vector3().fromArray(g.n,i));
+    }
+    for(const n of sums.values())n.normalize();
+    keys.forEach((key,j)=>new T.Vector3().fromArray(g.n,j*3).lerp(sums.get(key),.74).normalize().toArray(g.n,j*3));
+   }
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('grId',new T.Float32BufferAttribute(g.ids,1));geo.computeBoundingSphere();
    if(g.land)geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
-   let m=new T.Mesh(geo,g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):mat(g.kind));if(g.land||g.track)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
+   const weathered=lab&&g.object&&['rock','brick','glass','roof'].includes(g.kind);
+   const material=g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind):mat(g.kind);
+   let m=new T.Mesh(geo,material);if(g.land||g.track||weathered)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
   }
   buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);

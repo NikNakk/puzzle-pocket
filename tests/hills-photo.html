@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="../">
+<title>Hills photographic comparison</title>
+<style>
+ body{font:16px system-ui;background:#16241f;color:white;margin:1rem auto;max-width:1440px}
+ h1,p{margin:1rem}h1{font-size:1.25rem}
+ section{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+ canvas{display:block;width:100%}
+ @media(max-width:720px){section{grid-template-columns:1fr}}
+</style>
+<h1>Hills · Photographic followed by Photo lab</h1>
+<p id="summary">Preparing five views…</p>
+<div id="game" style="position:absolute;left:-2000px;width:800px;visibility:hidden"></div>
+<script src="grid-reference-three.js"></script>
+<script src="grid-reference.js"></script>
+<script>
+// Serve the repo root over HTTP after running scripts/fetch-grid-textures.py.
+// Exercise the real random game flow with a fixed random seed and a temporary view setting.
+const summary=document.querySelector('#summary');
+const game=document.querySelector('#game');
+const render=GridReferenceThree.render;
+let progress, busy=false;
+const button=name=>game.querySelector('#g2-'+name);
+function check(value,message){if(!value)throw Error(message)}
+async function compare(){
+ if(busy)return;
+ busy=true;
+ try{
+  for(let i=0;i<5;i++){
+   const target=progress.target;
+   const title=document.createElement('p'),pair=document.createElement('section');
+   title.textContent=target;
+   document.body.append(title,pair);
+   let baseline;
+   for(const lab of [false,true]){
+    let snapshot;
+    GridReferenceThree.render=(dst,w,p,valid,photo,experimental)=>{
+     snapshot={w,p,photo,experimental};
+     return Promise.resolve(true);
+    };
+    button(lab?'lab':'photographic').click();
+    await Promise.resolve();
+    check(snapshot?.photo&&snapshot.experimental===lab,'Style selection failed');
+    const image=document.createElement('canvas');
+    image.width=720;image.height=420;image.setAttribute('aria-label',lab?'Photo lab':'Photographic');
+    pair.append(image);
+    const ok=await render(image,snapshot.w,snapshot.p,()=>true,true,lab);
+    check(ok&&!image.dataset.photoErrors&&Number(image.dataset.photoMaterials)>0,'Check WebGL and local textures');
+    const audit=JSON.parse(image.dataset.landmarkAudit);
+    check(audit?.ok,'Insufficient visible landmarks');
+    const ids=audit.visible.sort((a,b)=>a.x-b.x).map(v=>v.id).join(',');
+    if(lab)check(ids===baseline,'Landmarks changed order or visibility');
+    else baseline=ids;
+    check(progress.target===target,'Puzzle changed during comparison');
+   }
+   title.textContent+=' · '+baseline.split(',').length+' matching landmarks';
+   button('classic').click();
+   if(i===4)break;
+   const [cell,dir]=target.split('/'),map=button('map'),r=map.getBoundingClientRect();
+   const x=cell.charCodeAt(0)-65,z=Number(cell.slice(1))-1;
+   map.onclick({clientX:r.left+(30+460*(x+.5)/8)*r.width/520,clientY:r.top+(30+460*(z+.5)/8)*r.height/520});
+   button('dirs').querySelector('[data-d="'+dir+'"]').click();
+   button('confirm').click();button('next').click();
+  }
+  summary.textContent='Passed all five comparisons';
+ }catch(error){summary.textContent='Failed · '+error.message;console.error(error)}
+ finally{GridReferenceThree.render=render;restore()}
+}
+const key="puzzle-pocket-grid-view-mode",old=localStorage.getItem(key);
+function restore(){if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old)}
+localStorage.setItem(key,"classic");
+mountGridReference(game,{type:'hills',seed:'HillsTest',n:8,mode:'random',
+ onProgress:p=>{progress=p;if(!busy)setTimeout(compare,0)},onError:e=>{restore();summary.textContent="Failed · "+e}});
+restore();
+</script>
+</html>
