@@ -50,6 +50,7 @@ jobs:
         run: |
           node tests/alibi.cjs
           node tests/grid.cjs
+          python3 -B tests/previews.py
       - name: Restore photographic materials
         uses: actions/cache@v4
         with:

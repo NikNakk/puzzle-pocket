@@ -83,11 +83,19 @@ def build(root, repo, pulls, fetch=snapshot):
         yield number, sha
 
 
+def open_pulls(repo):
+    page = 1
+    while True:
+        batch = json.loads(api(f'repos/{repo}/pulls?state=open&per_page=100&page={page}'))
+        yield from batch
+        if len(batch) < 100:
+            return
+        page += 1
+
+
 if __name__ == '__main__':
     repository = os.environ['GITHUB_REPOSITORY']
-    pages = json.loads(api(f'repos/{repository}/pulls?state=open&per_page=100',
-                           '--paginate', '--slurp'))
-    pulls = (pr for page in pages for pr in page)
+    pulls = open_pulls(repository)
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
         for number, sha in build(Path('.'), repository, pulls):
             url = os.environ['PAGE_URL'].rstrip('/') + f'/pr-{number}/'
