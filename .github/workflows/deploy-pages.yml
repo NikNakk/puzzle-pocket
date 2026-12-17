@@ -2,9 +2,10 @@ name: Deploy Puzzle Pocket to Pages
 on:
   push:
     branches: [main]
-  # Only the default branch supplies executable deployment code.
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed, edited]
+  # A notification only. Never use the triggering run's artifacts or checkout.
+  workflow_run:
+    workflows: [Preview change]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -14,14 +15,17 @@ permissions:
   pages: write
   id-token: write
 
-# Finish a deployment already in progress; supersede older pending runs.
-concurrency:
-  group: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository && github.run_id || 'pages' }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.id == github.event.repository.id &&
+       github.event.workflow_run.conclusion == 'success')
+    # Only eligible deployments enter the queue. Each rebuild lists all open PRs.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
