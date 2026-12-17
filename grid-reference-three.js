@@ -932,7 +932,24 @@ function makeEngine(T){
   tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;return tex;
  }
  // Share one baked shade field across kerbs, flagstones and carriageway.
- let townLight=null;
+ let townLight=null,townBlocks=null;
+ // One footprint texture for window reflections and diffuse light from
+ // facing walls. RGB stores linear paint colour, alpha stores height.
+ function blockMap(w){
+  const N=128,k=N/w.n,pixels=new Uint8ClampedArray(N*N*4);
+  for(const o of w.objects){
+   const c=new T.Color(o.c),a=o.ang?o.b:o.a,b=o.ang?o.a:o.b;
+   for(let z=Math.ceil((o.z-b)*k-.5);z<(o.z+b)*k-.5;z++)
+    for(let x=Math.ceil((o.x-a)*k-.5);x<(o.x+a)*k-.5;x++)
+     pixels.set([c.r*255,c.g*255,c.b*255,o.h*128],4*(x+z*N));
+  }
+  const tex=new T.DataTexture(new Uint8Array(pixels.buffer),N,N);
+  tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;return tex;
+ }
+ function streetBlocks(shader,w){
+  shader.uniforms.blocks={value:townBlocks};
+  shader.uniforms.sideLength={value:w.n};
+ }
  function streetShade(shader,w){
   shader.uniforms.townLight={value:townLight};
   shader.uniforms.townN={value:w.n};
@@ -1079,13 +1096,19 @@ function makeEngine(T){
  function groundLight(w){
   const size=512,k=size/w.n,data=new Uint8Array(size*size).fill(255);
   const town=w.type==='urban';
-  const cars=(w.furniture||[]).filter(v=>v[0]==='car').map(([,x,z,ang])=>({x,z,ang,a:.138,b:.056,h:.12,t:'car'}));
-  for(const o of [...w.objects,...cars]){
+  // Shade the base of street furniture in the same pass as buildings.
+  const props=[];
+  if(town)for(const [kind,x,z,ang,len] of w.furniture||[]){
+   const [a,b]=kind==='car'?[.138,.056]:kind==='bench'?[.13,.04]:kind==='hedge'?[len/2,.038]:[.015,.015];
+   props.push({x,z,ang,a,b,t:kind,small:true});
+  }
+  for(const o of [...w.objects,...props]){
    if(!town&&!['cabin','tower','windmill','tree','pine','rock'].includes(o.t))continue;
    const tree=o.t==='tree'||o.t==='pine',box=(town&&!tree)||o.t==='tower'||o.t==='cabin';
    const c=Math.cos(o.ang||0),s=Math.sin(o.ang||0);
    const a=o.a*(tree?.28:1),b=o.b*(tree?.28:1);
-   const reach=o.t==='car'?.055:Math.min(.32,.13+.21*o.h),r=Math.hypot(a,b)+reach*(town?1.85:1);
+   const enclosed=town&&box&&!o.small;
+   const reach=o.small?.055:Math.min(.32,.13+.21*o.h),r=Math.hypot(a,b)+reach*(enclosed?1.85:1);
    const left=Math.max(0,Math.floor((o.x-r)*k)),right=Math.min(size,Math.ceil((o.x+r)*k));
    const top=Math.max(0,Math.floor((o.z-r)*k)),bottom=Math.min(size,Math.ceil((o.z+r)*k));
    for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
@@ -1093,10 +1116,10 @@ function makeEngine(T){
     const u=Math.abs(c*dx+s*dz),v=Math.abs(c*dz-s*dx);
     const d=box?Math.hypot(Math.max(0,u-a),Math.max(0,v-b)):
      Math.max(0,Math.hypot(u/a,v/b)-1)*Math.min(a,b);
-    const shade=o.t==='car'?.87*(1-smoothstep(0,reach,d)):.42*(1-smoothstep(0,.078,d))+.29*(1-smoothstep(0,reach,d));
+    const shade=o.small?(o.t==='car'?.87:.58)*(1-smoothstep(0,reach,d)):.42*(1-smoothstep(0,.078,d))+.29*(1-smoothstep(0,reach,d));
     // Reduce skylight in enclosed alleys. Each neighbouring wall
     // blocks part of the sky, even on the side away from the sun.
-    const sky=town&&box&&o.t!=='car'?1-.23*(1-smoothstep(.035,reach*1.85,d)):1;
+    const sky=enclosed?1-.23*(1-smoothstep(.035,reach*1.85,d)):1;
     data[j*size+i]=town?Math.round(data[j*size+i]*Math.min(sky,1-shade)):Math.min(data[j*size+i],255*(1-shade));
    }
   }
@@ -1646,19 +1669,8 @@ function makeEngine(T){
    if(w.type==='urban'){
     // Use the current sky for oblique reflections. Dark, varied interiors
     // remain visible when facing a window straight on.
-    // A small coloured height field lets windows pick up the actual
-    // opposite facades without rendering the scene a second time.
-    const N=128,pixels=new Uint8Array(N*N*4);
-    for(const o of w.objects){
-     const c=new T.Color(o.c),a=o.ang?o.b:o.a,b=o.ang?o.a:o.b;
-     for(let z=Math.floor((o.z-b)*N/w.n);z<(o.z+b)*N/w.n;z++)
-      for(let x=Math.floor((o.x-a)*N/w.n);x<(o.x+a)*N/w.n;x++)
-       pixels.set([c.r*255,c.g*255,c.b*255,o.h*128],4*(x+z*N));
-    }
-    const town=new T.DataTexture(pixels,N,N);town.needsUpdate=true;
-    m.addEventListener('dispose',()=>town.dispose());
     m.onBeforeCompile=shader=>{
-     shader.uniforms.blocks={value:town};shader.uniforms.sideLength={value:w.n};
+     streetBlocks(shader,w);
      shader.uniforms.townSky={value:landscapeSky(w).tex};
      shader.vertexShader='attribute vec3 grCover;varying vec3 pane;varying vec3 panePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n panePos=position;pane=grCover;');
      shader.fragmentShader=hillNoise+'uniform sampler2D townSky,blocks;uniform float sideLength;varying vec3 pane;varying vec3 panePos;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
@@ -1699,10 +1711,12 @@ function makeEngine(T){
     m.bumpMap=null;
     m.customProgramCacheKey=()=> 'town-render';
    }
-   // Neutral fill for deep street shadows. Keep the brick relief.
+   // A neighbouring wall cuts out cool skylight and returns some of its
+   // colour. Sample along three outward rays, keeping direct sun separate.
    m.onBeforeCompile=shader=>{
+    streetBlocks(shader,w);
     shader.vertexShader='attribute vec3 grCover;varying vec3 wallSize;varying vec3 facade;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n facade=position;wallSize=grCover;');
-    shader.fragmentShader=hillNoise+'varying vec3 wallSize;varying vec3 facade;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    shader.fragmentShader=hillNoise+'uniform sampler2D blocks;uniform float sideLength;varying vec3 wallSize;varying vec3 facade;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
      vec2 p=vec2(facade.x+facade.z,facade.y);
      float damp=hillNoise(p*vec2(12.,2.4))*.6+hillNoise(p*vec2(41.,7.))*.4;
      float foot=smoothstep(.01,.18,p.y+.09*(damp-.5));
@@ -1717,7 +1731,27 @@ function makeEngine(T){
       diffuseColor.rgb*=1.-.45*shade*(1.-smoothstep(sill,sill+.01,p.y));
       diffuseColor.rgb*=.58+.42*smoothstep(0.,.065,abs(p.y-top));
      }
-     totalEmissiveRadiance+=diffuseColor.rgb*.065;`);
+     totalEmissiveRadiance+=diffuseColor.rgb*.034;`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+     vec2 outward=inverseTransformDirection(normal,viewMatrix).xz;
+    `).replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+     vec3 fill=vec3(0.);
+     for(int i=-1;i<=1;i++){
+      vec2 ray=outward+float(i)*.76*vec2(-outward.y,outward.x);
+      float covered=0.;
+      for(int j=0;j<4;j++){
+       float dist=.105+.105*float(j*j);
+       vec2 at=(facade.xz+ray*dist)/sideLength;
+       if(min(at.x,at.y)<0.||max(at.x,at.y)>1.)break;
+       vec4 hit=texture2D(blocks,at);
+       float amount=smoothstep(0.,.07+dist*1.28,hit.a*2.-facade.y);
+       fill+=max(0.,amount-covered)*(hit.rgb*.48-vec3(.63));
+       covered=max(covered,amount);
+      }
+     }
+     reflectedLight.indirectDiffuse*=1.+fill/3.;
+     reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.085,.067,.046)*exp(-4.*facade.y);
+    `);
     if(plaster)shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
      vec2 stoneUV=vec2(facade.x+facade.z,facade.y);
      float grit=hillNoise(stoneUV*192.);
@@ -1771,6 +1805,7 @@ function makeEngine(T){
  function build(w){
   for(const m of root.children.slice()){root.remove(m);m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}
   townLight?.dispose();townLight=lab&&w.type==='urban'?groundLight(w):null;
+  townBlocks?.dispose();townBlocks=townLight?blockMap(w):null;
   nearDetail=null;let groups=new Map(),ids=new Map(w.objects.concat(w.features||[]).map(o=>[o.id,o])),climate=atmosphere(w);
   const finishes=new Map();
   if(lab&&w.type==='hills')for(const o of w.objects){
@@ -1899,7 +1934,13 @@ function makeEngine(T){
   }
   buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);if(!lab||w.type==='moon')contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
-  Object.assign(sun.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
+  // A half-diagonal covers every street corner at this sun bearing.
+  // Tightening the shadow camera raises detail at the same texture size.
+  const span=townLight?w.n*.71+.12:extent;
+  Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
+  hemi.color.setHex(townLight?0xc6deff:0xd9e9ff);
+  hemi.groundColor.setHex(townLight?0xb69b80:0x9b8c71);
+  sun.shadow.normalBias=townLight?.0035:.006;
   hemi.intensity=climate.hemi;sun.intensity=climate.sun;sun.color.setHex(climate.light);
   scene.fog=w.type==='moon'?null:new T.FogExp2(0xc0d1db,climate.fog);
   // PCFSoft has a fixed kernel in Three r180. PCF honours the light
@@ -1929,11 +1970,13 @@ function makeEngine(T){
     scene.fog=new T.FogExp2(0xbacac6,grey?.11:.080);
     hemi.intensity=grey?1.46:1.12;sun.intensity=grey?.9:2.55;
    }else if(w.type==='urban'){
-    scene.fog=new T.FogExp2(0xb0c2cc,grey?.101:.078);
-    hemi.intensity=grey?.92:.68;
-    sun.intensity=grey?1.86:4.15;sun.shadow.intensity=grey?.82:.97;
-    sun.position.y=extent*(grey?.74:.51);
-    scene.environmentIntensity=grey?.66:.44;
+    scene.fog=new T.FogExp2(grey?0xc3cfd5:0xb3c9e1,grey?.123:.093);
+    sun.color.setHex(grey?0xfff6e9:0xffe2be);
+    sun.shadow.radius=grey?3.8:1.55;
+    hemi.intensity=grey?1.04:.96;
+    sun.intensity=grey?2.66:4.34;sun.shadow.intensity=grey?.94:.98;
+    sun.position.y=extent*(grey?.60:.66);
+    scene.environmentIntensity=grey?.46:.34;
    }
   }
   current=w;auditCache.delete(w);renderer.shadowMap.needsUpdate=true;
@@ -1959,7 +2002,7 @@ function makeEngine(T){
   renderWithAO(w,canvas.width,canvas.height);if(gl.isContextLost()||gl.getError()!==gl.NO_ERROR)throw Error('Three.js draw failed');
   return {canvas,W,H};
  }
- function dispose(){disposed=true;for(let pair of photoTextures.values())if(pair)for(let tex of Object.values(pair))tex.dispose();for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}townLight?.dispose();contactTexture?.dispose();auditTarget?.dispose();auditMaterial?.dispose();aoTarget?.dispose();aoMaterial?.dispose();aoMesh?.geometry.dispose();sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
+ function dispose(){disposed=true;for(let pair of photoTextures.values())if(pair)for(let tex of Object.values(pair))tex.dispose();for(let m of root.children){m.geometry.dispose();if(m.isInstancedMesh||m.userData.localMaterial){m.material.dispose();m.dispose?.()}}for(let m of materials.values())m.dispose();for(let pair of textures.values())for(let t of Object.values(pair))t.dispose();for(let e of envs.values()){e.tex.dispose();e.env.dispose()}townBlocks?.dispose();townLight?.dispose();contactTexture?.dispose();auditTarget?.dispose();auditMaterial?.dispose();aoTarget?.dispose();aoMaterial?.dispose();aoMesh?.geometry.dispose();sun.shadow.dispose();renderer.dispose();renderer.forceContextLoss();}
  return {render,dispose,prepare,auditView,atmosphereLabel(w){const a=atmosphere(w);return [a.season,a.weather].filter(Boolean).join(' · ')},photoInfo(w){
   const wanted=photoWanted(w),used=wanted.filter(k=>photoTextures.get(k)&&root.children.some(m=>!m.isInstancedMesh&&m.material.map===photoTextures.get(k).map));
   return {count:used.length,total:wanted.length,errors:[...photoErrors].filter(([k])=>wanted.some(x=>k.startsWith(x+'-'))).map(([k,v])=>k+': '+v).join('; ')};
