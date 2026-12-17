@@ -1938,9 +1938,9 @@ function makeEngine(T){
   }
   current=w;auditCache.delete(w);renderer.shadowMap.needsUpdate=true;
  }
- function render(w,p,dst,photographic=false,experimental=false){
+ function render(w,p,dst,photographic=false,enhancedPhoto=photographic){
   usePhoto=photographic;
-  lab=experimental&&photographic;
+  lab=enhancedPhoto&&photographic;
   if(lost||renderer.getContext().isContextLost())throw Error('Three.js context lost');
   // Render at the actual displayed pixel density, rather than enlarging a 720px image.
   const gl=renderer.getContext(),limit=Math.min(1920,renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
@@ -1973,13 +1973,13 @@ function composite(dst,w,{canvas,W,H}){
  c.imageSmoothingQuality='high';c.drawImage(canvas,0,0,W,H);
 }
 window.GridReferenceThree={
- async render(dst,w,p,valid=()=>true,photographic=false,experimental=false){
+ async render(dst,w,p,valid=()=>true,photographic=false,enhancedPhoto=photographic){
   try{
    const T=await timeout(load(),8000);
    if(!valid())return false;
    if(!engine)engine=makeEngine(T);
    const e=engine;if(photographic)await e.prepare(w);if(!valid()||engine!==e)return false;
-   const image=e.render(w,p,dst,photographic,experimental);
+   const image=e.render(w,p,dst,photographic,enhancedPhoto);
    if(!valid())return false;
    composite(dst,w,image);const audit=e.auditView(w,p);dst.dataset.landmarkAudit=audit?JSON.stringify(audit):'';const climate=e.atmosphereLabel(w);dst.dataset.climate=climate;const info=photographic?e.photoInfo(w):{count:0,total:0,errors:''};dst.dataset.photoMaterials=String(info.count);dst.dataset.photoExpected=String(info.total);dst.dataset.photoErrors=info.errors;return true;
   }catch(e){console.warn('Grid Reference: Three.js unavailable',e);if(engine){try{engine.dispose()}catch{}engine=null}return false}
