@@ -266,7 +266,7 @@ function makeEngine(T){
   let result={tex,env};envs.set(key,result);return result;
  }
  function foliage(w){
-  const trees=w.objects.filter(o=>o.t==='tree'||o.t==='pine');if(!trees.length)return;
+  const trees=w.objects.filter(o=>o.t==='tree'||o.t==='pine');if(!trees.length&&!townLight)return;
   const clusters=[],branches=[],leaves=[],up=new T.Vector3(0,1,0),leafGeo=new T.IcosahedronGeometry(1,1),branchGeo=new T.CylinderGeometry(.40,1,1,7);
   // Break up the perfectly rounded cluster mesh, with deterministic vertex displacement.
   const pos=leafGeo.attributes.position;
@@ -320,6 +320,37 @@ function makeEngine(T){
       if(Math.hypot((px-o.x)/a,(pz-o.z)/b)> .90||py>base+h*.975)continue;
       leaves.push({id:o.id,x:px,y:py,z:pz,s:sz,q:angle,tilt:(r()-.5)*1.9,color:color.clone().multiplyScalar(.76+r()*.56)});
      }
+    }
+   }
+  }
+  if(townLight){
+   // Low shrubs at the ends of terraces and along the edges of greens.
+   // Reuse the tree batches. Leave the middle of each frontage open.
+   const rand=seeded(w.seed+'/borders');
+   function shrub(x,z,r){
+    const tint=new T.Color(rand()<.55?'#536531':'#38552e');
+    clusters.push({id:0,x,z,y:r*.82,sx:r,sy:r*.94,sz:r,q:rand()*6,color:tint.clone().multiplyScalar(.54)});
+    const count=r<.03?16:34;
+    for(let j=0;j<count;j++){
+     const q=j*2.4,h=(j+rand())*1.47/count-.48,d=r*Math.sqrt(1-h*h)*(.95+.31*rand());
+     leaves.push({id:0,x:x+d*Math.cos(q),z:z+d*Math.sin(q),y:r*(.83+h),
+      s:r*(.30+.32*rand()),q,tilt:rand()*2.8-1.4,color:tint.clone().multiplyScalar(.48+h*.43+rand()*.57)});
+    }
+   }
+   for(const {x0,x1,z0,z1,c} of w.surfaces){
+    if(!['#849b69','#879c70'].includes(c)||Math.min(x1-x0,z1-z0)<.8)continue;
+    for(const x of [x0+.084,x1-.084])for(let z=z0+.26;z<z1-.11;z+=.068){
+     if(rand()<.23||Math.abs(z-(z0+z1)/2)<.13)continue;
+     if(w.objects.some(o=>Math.abs(x-o.x)<(o.ang?o.b:o.a)+.09&&Math.abs(z-o.z)<(o.ang?o.a:o.b)+.09))continue;
+     shrub(x,z,.033+rand()*.021);
+    }
+   }
+   for(const o of w.objects){
+    if(o.t!=='gable'||rand()<.35)continue;
+    const co=Math.cos(o.ang),si=Math.sin(o.ang);
+    for(const sign of [-1,1])for(let j=0;j<3;j++){
+     const u=o.a+.044,v=sign*(o.b-.041-j*.048);
+     shrub(o.x+co*u-si*v,o.z+si*u+co*v,.024+rand()*.005);
     }
    }
   }
@@ -893,10 +924,14 @@ function makeEngine(T){
   m.onBeforeCompile=shader=>{
    shader.vertexShader='varying vec2 pavingXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n pavingXZ=position.xz;');
    shader.fragmentShader=hillNoise+'varying vec2 pavingXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-    vec2 slabs=pavingXZ*vec2(7.,11.);
+    vec2 slabs=pavingXZ*16.;
+    float grit=hillNoise(pavingXZ*163.);
+    vec2 joint=abs(fract(slabs)-.5);
+    float seam=smoothstep(.437,.5,max(joint.x,joint.y)+.05*(grit-.5));
+    float moss=seam*smoothstep(.43,.73,hillNoise(pavingXZ*9.)+.24*(grit-.5));
     float light=texture2D(townLight,pavingXZ/townN).r;
     float wear=.56+.22*hillHash(floor(slabs))+.28*hillNoise(pavingXZ*6.)+.24*hillNoise(pavingXZ*150.);
-    diffuseColor.rgb*=wear*light;`);
+    diffuseColor.rgb*=wear*light*(1.-.26*seam)*mix(vec3(1.),vec3(.39,.53,.21),moss);`);
    streetShade(shader,w);
   };
   return m;
@@ -933,8 +968,9 @@ function makeEngine(T){
       float repairs=smoothstep(.43,.68,hillNoise(grXZ*2.3));
       float grit=hillNoise(grXZ*387.);
       float margin=smoothstep(.66,1.,d+.20*(edge-.5));
+      float gutter=smoothstep(.82,1.,d+.12*(grit-.5));
       float asphalt=(.46+.98*grain+.12*repairs+.31*grit+.14*edge)*(1.-.10*rut-.31*margin);
-      diffuseColor.rgb=vec3(1.08,1.,.91)*asphalt*texture2D(townLight,grXZ/grExtent).r;
+      diffuseColor.rgb=mix(vec3(1.08,1.,.91),vec3(.65,.52,.37),gutter*(.5+edge))*asphalt*texture2D(townLight,grXZ/grExtent).r;
      }else{
      float worn=d+.36*(edge-.45)+.17*(grain-.35);
      // Share the adjoining soil's scale and tint along the outer margin.
@@ -1030,7 +1066,7 @@ function makeEngine(T){
    const tree=o.t==='tree'||o.t==='pine',box=(town&&!tree)||o.t==='tower'||o.t==='cabin';
    const c=Math.cos(o.ang||0),s=Math.sin(o.ang||0);
    const a=o.a*(tree?.28:1),b=o.b*(tree?.28:1);
-   const reach=o.t==='car'?.055:Math.min(.32,.13+.21*o.h),r=Math.hypot(a,b)+reach;
+   const reach=o.t==='car'?.055:Math.min(.32,.13+.21*o.h),r=Math.hypot(a,b)+reach*(town?1.85:1);
    const left=Math.max(0,Math.floor((o.x-r)*k)),right=Math.min(size,Math.ceil((o.x+r)*k));
    const top=Math.max(0,Math.floor((o.z-r)*k)),bottom=Math.min(size,Math.ceil((o.z+r)*k));
    for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
@@ -1039,7 +1075,10 @@ function makeEngine(T){
     const d=box?Math.hypot(Math.max(0,u-a),Math.max(0,v-b)):
      Math.max(0,Math.hypot(u/a,v/b)-1)*Math.min(a,b);
     const shade=o.t==='car'?.87*(1-smoothstep(0,reach,d)):.42*(1-smoothstep(0,.078,d))+.29*(1-smoothstep(0,reach,d));
-    data[j*size+i]=Math.min(data[j*size+i],255*(1-shade));
+    // Reduce skylight in enclosed alleys. Each neighbouring wall
+    // blocks part of the sky, even on the side away from the sun.
+    const sky=town&&box&&o.t!=='car'?1-.23*(1-smoothstep(.035,reach*1.85,d)):1;
+    data[j*size+i]=town?Math.round(data[j*size+i]*Math.min(sky,1-shade)):Math.min(data[j*size+i],255*(1-shade));
    }
   }
   const tex=new T.DataTexture(data,size,size,T.RedFormat);
@@ -1331,6 +1370,7 @@ function makeEngine(T){
      if(kind==='lamp')part(.019,0,h+.017,.092,.014,.039,metal);
     }
    }
+   const grit=seeded(w.seed+'/kerbs');
    for(let rd of w.roads)for(let j=1;j<rd.points.length;j++){
     let a=rd.points[j-1],b=rd.points[j],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz),ang=Math.atan2(dz,dx),N=Math.ceil(l/.095);
     for(let k=0;k<N;k++)for(let sign of [-1,1]){
@@ -1339,7 +1379,14 @@ function makeEngine(T){
      // No kerb stones across street junctions.
      if(w.roads.some(other=>other!==rd&&other.points.slice(1).some((q,j)=>{let p=other.points[j],vx=q[0]-p[0],vz=q[1]-p[1],f=Math.max(0,Math.min(1,((x-p[0])*vx+(z-p[1])*vz)/(vx*vx+vz*vz||1)));return Math.hypot(x-p[0]-f*vx,z-p[1]-f*vz)<other.width/2+.1})))continue;
      const tint=lab?new T.Color('#8f8a7f').multiplyScalar(.73+.42*r()):'#aaa89b';
-     add(x,.025,z,l/N*.974,.026,.048,-ang,tint);
+     add(x,.025,z,l/N*.974,lab?.022+grit()*.007:.026,.048,-ang,tint);
+     if(lab&&grit()<.24){
+      // Short clusters of grit and dead leaves against the gutter.
+      for(let i=0;i<5;i++){
+       const along=(grit()-.5)*.046,across=sign*(.025+grit()*.012);
+       add(x+(dx*along+dz*across)/l,.029,z+(dz*along-dx*across)/l,.004+grit()*.009,.002,.005,grit()*3,grit()<.6?'#544634':'#936639');
+      }
+     }
     }
    }
   }else if(w.type==='moon'){
@@ -1399,6 +1446,15 @@ function makeEngine(T){
   }
   if(!rows.length)return;
   const geo=new T.BoxGeometry(1,1,1),mat=new T.MeshStandardMaterial({roughness:.92,envMapIntensity:.13}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
+  if(townLight)mat.onBeforeCompile=shader=>{
+   // Shared world coordinates keep the stone grain continuous across faces.
+   shader.vertexShader='varying vec3 kerbPos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n kerbPos=(instanceMatrix*vec4(position,1.)).xyz;');
+   shader.fragmentShader=hillNoise+'varying vec3 kerbPos;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    vec2 st=kerbPos.xz+kerbPos.y;
+    float grit=hillNoise(st*345.)+.5*hillNoise(st*85.);
+    float dirt=1.-smoothstep(.026,.042,kerbPos.y+.006*(grit-.75));
+    diffuseColor.rgb*=mix(1.,.52+.61*grit-.29*dirt,1.-smoothstep(.038,.065,kerbPos.y));`);
+  };
   geo.setAttribute('grInstanceId',new T.InstancedBufferAttribute(new Float32Array(rows.map(v=>v.id)),1));
   rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.set(0,v.ang,v.tilt||0);obj.scale.set(v.sx,v.sy,v.sz);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(v.color));});mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  }
@@ -1769,10 +1825,10 @@ function makeEngine(T){
     hemi.intensity=grey?1.46:1.12;sun.intensity=grey?.9:2.55;
    }else if(w.type==='urban'){
     scene.fog=new T.FogExp2(0xb0c2cc,grey?.101:.078);
-    hemi.intensity=grey?1.04:.91;
-    sun.intensity=grey?1.62:3.3;sun.shadow.intensity=grey?.80:.93;
-    sun.position.y=extent*(grey?.79:.64);
-    scene.environmentIntensity=grey?.72:.56;
+    hemi.intensity=grey?.92:.68;
+    sun.intensity=grey?1.86:4.15;sun.shadow.intensity=grey?.82:.97;
+    sun.position.y=extent*(grey?.74:.51);
+    scene.environmentIntensity=grey?.66:.44;
    }
   }
   current=w;auditCache.delete(w);renderer.shadowMap.needsUpdate=true;
