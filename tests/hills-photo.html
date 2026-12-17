@@ -29,7 +29,7 @@ if(type!=='hills'){
 }
 const game=document.querySelector('#game');
 const render=GridReferenceThree.render;
-let progress, busy=false;
+let progress, busy=false, conditions;
 const button=name=>game.querySelector('#g2-'+name);
 function check(value,message){if(!value)throw Error(message)}
 function checkTown(w){
@@ -90,6 +90,16 @@ async function compare(){
     pair.append(image);
     const ok=await render(image,snapshot.w,view,()=>true,true,...(current?[]:[false]));
     check(ok&&!image.dataset.photoErrors&&Number(image.dataset.photoMaterials)>0,'Check WebGL and local textures');
+    if(current){
+     const label=image.dataset.climate;
+     if(type==='moon')check(label==='','Lunar weather should be disabled');
+     else{
+      check(/^(spring|summer|autumn|winter) · (clear|broken cloud|mist|overcast|rain|snow) · (morning|midday|late afternoon)$/.test(label),'Missing season, weather or time');
+      check(!label.includes('snow')||label.startsWith('winter'),'Snow outside winter');
+      conditions??=label;
+      check(label===conditions,'Weather changed between views');
+     }
+    }
     const audit=JSON.parse(image.dataset.landmarkAudit);
     check(audit?.ok,'Insufficient visible landmarks');
     if(i===-2){

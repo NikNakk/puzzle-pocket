@@ -1,5 +1,5 @@
-const CACHE='puzzle-pocket-v38';
-const ASSETS=['./','./index.html','./alibi.js?v=1','./grid-reference.js?v=35','./grid-reference-realistic.js?v=28','./grid-reference-three.js?v=34','./vendor/three/three.module.min.js','./vendor/three/three.core.min.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='puzzle-pocket-v40';
+const ASSETS=['./','./index.html','./alibi.js?v=1','./grid-reference.js?v=36','./grid-reference-realistic.js?v=28','./grid-reference-three.js?v=36','./vendor/three/three.module.min.js','./vendor/three/three.core.min.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('puzzle-pocket-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;
