@@ -1,6 +1,21 @@
 const assert=require('node:assert/strict');
 // Canvas shim stores the real software renderer's RGBA buffers for visibility checks.
 const fs=require('fs');
+// The renderer can expose the solar calculation without loading WebGL.
+const {solarDirection}=new Function('window','document',
+ fs.readFileSync('grid-reference-three.js','utf8')+';return window.GridReferenceThree')(
+ {},{baseURI:'https://example.org/'});
+for(const [season,elevation] of Object.entries({spring:39,summer:62.44,autumn:39,winter:15.56})){
+ const noon=solarDirection({season,time:'midday'});
+ assert.ok(Math.abs(Math.asin(noon.y)*180/Math.PI-elevation)<1e-6);
+ assert.ok(Math.abs(noon.x)<1e-9&&noon.z>0,'Midday shadows point north');
+ for(const time of ['morning','late afternoon']){
+  const {x,y,z}=solarDirection({season,time});
+  assert.ok(Math.abs(Math.hypot(x,y,z)-1)<1e-9);
+  assert.ok(y>0&&y<noon.y,'Sun above the horizon and lower than noon');
+  assert.ok(time==='morning'?x>0:x<0,'Sun moves east to west');
+ }
+}
 const noop=()=>{};
 let els,dirs;
 function elm(){let data;let ctx=new Proxy({createImageData(w,h){return {data:new Uint8ClampedArray(4*w*h)}},putImageData(a){data=a},getImageData(){return data}},{get:(o,k)=>o[k]||noop});return {getContext:()=>ctx,width:520,height:520,getBoundingClientRect:()=>({width:520,height:520,left:0,top:0}),querySelector:id=>els[id]??(els[id]=elm()),querySelectorAll:()=>dirs,parentElement:{querySelector:()=>({insertAdjacentHTML:noop})},replaceChildren:noop,append:noop,appendChild:noop,setAttribute(k,v){this[k]=v},classList:{toggle:noop},isConnected:true,dataset:{},style:{}}}

@@ -15,6 +15,24 @@ function load(){
 }
 function timeout(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Three.js download timed out')),ms)})]).finally(()=>clearTimeout(timer))}
  function seeded(seed){let h=2166136261;for(let c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return ()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296}}
+// Representative solstices and equinoxes at 51°N. Local solar time,
+// independent of the player's clock, time zone and date.
+function solarDirection({season,time}){
+ const rad=Math.PI/180,lat=51*rad;
+ const dec=(season==='summer'?23.44:season==='winter'?-23.44:0)*rad;
+ // Aim for 09:00 and 16:00. Short winter days pull both towards noon
+ // to keep the sun above the horizon and the landmarks readable.
+ const sunset=Math.acos(-Math.tan(lat)*Math.tan(dec));
+ const hour=time==='morning'?-Math.min(45*rad,.72*sunset):
+            time==='late afternoon'?Math.min(60*rad,.72*sunset):0;
+ const meridian=Math.cos(dec)*Math.cos(hour);
+ // Unit vector towards the sun in map coordinates (+X east, +Y up, +Z south).
+ return {
+  x:-Math.cos(dec)*Math.sin(hour),
+  y:Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*meridian,
+  z:Math.sin(lat)*meridian-Math.cos(lat)*Math.sin(dec)
+ };
+}
 function makeEngine(T){
  const canvas=document.createElement('canvas');
  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power'});
@@ -1998,9 +2016,8 @@ function makeEngine(T){
   }
   buildHorizon(w);foliage(w);architecturalDetail(w);roofDetail(w);if(!lab||w.type==='moon')contactShadows(w);smallGroundDetail(w);understory(w);biomeDetails(w);const sky=landscapeSky(w);scene.background=sky.tex;scene.environment=sky.env.texture;scene.backgroundIntensity=1;scene.environmentIntensity=.75;
   const extent=w.n*.79+1.5;sun.position.set(w.n/2-extent*.7,extent*.95,w.n/2+extent*.45);sun.target.position.set(w.n/2,0,w.n/2);
-  // A half-diagonal covers every street corner at this sun bearing.
-  // Tightening the shadow camera raises detail at the same texture size.
-  const span=townLight?w.n*.71+.12:extent;
+  // Include the tallest roofs at any sun bearing, even on a six-cell map.
+  const span=townLight?Math.hypot(w.n*Math.SQRT1_2,1.8)+.05:extent;
   Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:.1,far:extent*4});sun.shadow.camera.updateProjectionMatrix();
   hemi.color.setHex(townLight?0xc6deff:0xd9e9ff);
   hemi.groundColor.setHex(townLight?0xb69b80:0x9b8c71);
@@ -2027,8 +2044,7 @@ function makeEngine(T){
    // Keep foreground contrast while cooling distant ridges and buildings.
    scene.fog=new T.FogExp2(grey?0xcad2d4:0xb6cadd,grey?.091:.071);
    hemi.intensity=grey?1.53:.97;sun.intensity=grey?.75:2.98;
-   // Lower-angle sunlight lengthens shadows without changing their bearing.
-   sun.position.y=extent*(grey?.95:.72);
+   if(!climate.time)sun.position.y=extent*.72;
    scene.environmentIntensity=grey?.86:.59;
    if(w.type==='forest'){
     scene.fog=new T.FogExp2(0xbacac6,grey?.11:.080);
@@ -2039,15 +2055,15 @@ function makeEngine(T){
     sun.shadow.radius=grey?3.8:1.55;
     hemi.intensity=grey?1.04:.96;
     sun.intensity=grey?2.66:4.34;sun.shadow.intensity=grey?.94:.98;
-    sun.position.y=extent*(grey?.60:.66);
+    if(!climate.time)sun.position.y=extent*.66;
     scene.environmentIntensity=grey?.46:.34;
    }
   }
   if(lab&&climate.time){
    const early=climate.time==='morning',low=climate.time!=='midday';
-   if(early)sun.position.x=extent*.7;
+   const {x,y,z}=solarDirection(climate);
+   sun.position.set(x,y,z).multiplyScalar(extent).add(sun.target.position);
    if(low){
-    sun.position.y*=.67;
     if(!climate.overcast)sun.color.setHex(early?0xffdfb9:0xffc28b);
    }
    if(climate.weather==='broken cloud'){sun.intensity*=.81;sun.shadow.radius=2.45}
@@ -2108,6 +2124,7 @@ function composite(dst,w,{canvas,W,H,weather,view}){
  }
 }
 window.GridReferenceThree={
+ solarDirection,
  async render(dst,w,p,valid=()=>true,photographic=false,enhancedPhoto=photographic){
   try{
    const T=await timeout(load(),8000);
