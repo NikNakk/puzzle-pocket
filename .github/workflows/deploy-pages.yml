@@ -2,21 +2,26 @@ name: Deploy Puzzle Pocket to Pages
 on:
   push:
     branches: [main]
+  # Only the default branch supplies executable deployment code.
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed, edited]
   workflow_dispatch:
 
 permissions:
   actions: read
   contents: read
+  pull-requests: read
   pages: write
   id-token: write
 
 # Finish a deployment already in progress; supersede older pending runs.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository && github.run_id || 'pages' }}
   cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -28,6 +33,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: false
       - name: Validate static site
         run: |
@@ -56,7 +62,13 @@ jobs:
           "$RUNNER_TEMP/grid-texture-env/bin/pip" install --disable-pip-version-check pillow
           "$RUNNER_TEMP/grid-texture-env/bin/python" scripts/fetch-grid-textures.py
       - name: Configure Pages
+        id: pages
         uses: actions/configure-pages@v5
+      - name: Stage open same-repository previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_URL: ${{ steps.pages.outputs.base_url }}
+        run: python3 scripts/build-previews.py
       - name: Upload static website
         uses: actions/upload-pages-artifact@v3
         with:
