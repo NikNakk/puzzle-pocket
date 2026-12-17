@@ -77,33 +77,53 @@ function makeWorld(type,n,seed){
    for(let i=r()<.35?0:1;i<n;i+=r()<.43?3:2)a.push(i+.5+rnd(r,-.10,.10));
    return a;
   };
-  const spine=lines(),edges=[0,...spine,n],cross=lines();
+  // One gently curving avenue crosses the whole town. Evaluate the same
+  // curve at each junction so the two halves always meet.
+  const spine=town?[]:lines();
+  if(town)for(let i=1+Math.floor(plan()*2);i<n-1;i+=plan()<.6?2:3)spine.push(i+.5);
+  const edges=[0,...spine,n],cross=lines();
+  const centre=n/2+(plan()<.5?-.5:.5),swing=(plan()<.5?-1:1)*(.55+plan()*.36);
+  const avenue=u=>centre+swing*(u/n-.5-Math.sin(2*Math.PI*u/n)/(2*Math.PI));
+  const junctions=[];
+  let previous=[];
   for(const u of spine)road([point(u,0),point(u,n)],.40,'street');
   for(let i=1;i<edges.length;i++){
    const lo=edges[i-1],hi=edges[i];
    // Occasionally align neighbouring side streets into a crossroads.
-   const side=i===1||i>2&&r()<.35?cross:lines();
+   let side;
+   if(town){
+    side=[centre];
+    for(const sign of [-1,1]){
+     let v=centre;
+     for(;;){
+      v+=sign*(plan()<.62?2:3);
+      if(v<1||v>n-1)break;
+      side.push(v);
+     }
+    }
+    side.sort((a,b)=>a-b);
+    if(lo)for(const v of side)if(previous.includes(v))junctions.push(point(lo,v===centre?avenue(lo):v));
+    previous=side;
+   }else side=i===1||i>2&&r()<.35?cross:lines();
    let start=.04;
    for(const v of [...side,n]){
-    // Bound each plot by the full sweep of the adjoining street.
     let min=v,max=v;
     if(v<n){
-     const span=hi-lo,outer=!lo||hi===n;
-     const end=town&&outer&&span>1.2&&plan()<.45;
-     const bend=town&&!end&&span>1.5&&v>1&&v<n-1&&plan()<.78;
      let path=[point(lo,v),point(hi,v)];
-     if(bend){
-      const rise=(plan()<.5?-1:1)*(.29+.28*plan());
-      if(plan()<.5)path[1]=point(hi,v+rise);
-      else path.splice(1,0,point(lo+span*.55,v+rise*.73));
-      min+=Math.min(0,rise);max+=Math.max(0,rise);
-     }else if(end){
+     if(town&&v===centre){
+      const steps=Math.ceil((hi-lo)/.55);
+      path=Array.from({length:steps+1},(_,k)=>{
+       const u=lo+(hi-lo)*k/steps;
+       return point(u,avenue(u));
+      });
+      min=Math.min(avenue(lo),avenue(hi));max=Math.max(avenue(lo),avenue(hi));
+     }else if(town&&(!lo||hi===n)&&plan()<.34){
       const tip=point(lo?n-.51:.51,v);
       path[lo?1:0]=tip;
       world.circles.push({p:tip,r:.245});
       min-=.1;max+=.1;
      }
-     road(path,.32,'street');
+     road(path,.32,town?'lane':'street');
     }
     const a=point(lo?lo+.28:.04,start),b=point(hi===n?n-.04:hi-.28,v===n?n-.04:min-.24);
     plots.push([a[0],b[0],a[1],b[1]]);
@@ -111,10 +131,8 @@ function makeWorld(type,n,seed){
    }
   }
   if(town){
-   // Mini-roundabout on a through street, away from the edge.
-   const junctions=world.roads.slice(spine.length).flatMap(rd=>[rd.points[0],rd.points.at(-1)])
-    .filter(p=>p.every(x=>x>.8&&x<n-.8));
-   if(junctions.length)world.circles.push({p:pick(plan,junctions),r:.29,island:true});
+   // A roundabout needs a real junction, never the end of a cul-de-sac.
+   world.circles.push({p:pick(plan,junctions),r:.29,island:true});
   }
  }else if(urban){
  for(let i=1;i<n;i+=2)xs.push(i+.5+rnd(r,-.12,.12));for(let i=1;i<n;i+=2)zs.push(i+.5+rnd(r,-.12,.12));
@@ -256,7 +274,12 @@ function geometry(w,r){
   for(let p of pts)drape(Array.from({length:12},(_,i)=>[p[0]+w*Math.cos(i*Math.PI/6),p[1]+w*Math.sin(i*Math.PI/6)]),c)
  }
  function ribbon(rd,width,c,offset,y){let pts=rd.points;for(let i=1;i<pts.length;i++){let a=pts[i-1],b=pts[i],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz),nx=-dz/l,nz=dx/l;let steps=Math.ceil(l/.28);for(let j=0;j<steps;j++){let t=j/steps,u=(j+1)/steps,p=[a[0]+dx*t,a[1]+dz*t],q=[a[0]+dx*u,a[1]+dz*u];let v=[ground(p[0]+nx*(offset-width/2),p[1]+nz*(offset-width/2),y),ground(q[0]+nx*(offset-width/2),q[1]+nz*(offset-width/2),y),ground(q[0]+nx*(offset+width/2),q[1]+nz*(offset+width/2),y),ground(p[0]+nx*(offset+width/2),p[1]+nz*(offset+width/2),y)];add(v,tint(c,rnd(r,.96,1.04)),0,y>.04?'marking':y>.02?'road':'paving')}}}
- for(let rd of w.roads){if(!urban){hillTrack(rd);continue;}if(urban)ribbon(rd,rd.width+.16,'#c7c1ad',0,.012);ribbon(rd,rd.width,urban?'#626e71':'#c8b68d',0,urban?.028:.055);if(urban&&rd.kind==='street')for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz);for(let d=.18;d<l-.1;d+=.48){if(w.circles?.some(c=>hyp(a[0]+dx*d/l-c.p[0],a[1]+dz*d/l-c.p[1])<c.r+.17))continue;let p=[a[0]+dx*d/l,a[1]+dz*d/l],q=[a[0]+dx*Math.min(l,d+.17)/l,a[1]+dz*Math.min(l,d+.17)/l];ribbon({points:[p,q]},.018,'#d7d1b5',0,.043)}}}
+ for(let rd of w.roads){if(!urban){hillTrack(rd);continue;}if(urban)ribbon(rd,rd.width+.16,'#c7c1ad',0,.012);ribbon(rd,rd.width,urban?'#626e71':'#c8b68d',0,urban?.028:.055);if(urban&&rd.kind==='street')for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1],l=hyp(dx,dz);for(let d=.18;d<l-.1;d+=.48){if(w.town){
+    // Give way at side streets. Do not stripe across the roundabout.
+    const x=a[0]+dx*(d+.085)/l,z=a[1]+dz*(d+.085)/l;
+    if(w.circles.some(c=>hyp(x-c.p[0],z-c.p[1])<c.r+.1)||
+       w.roads.some(s=>s.kind==='lane'&&[s.points[0],s.points.at(-1)].some(p=>hyp(x-p[0],z-p[1])<.26)))continue;
+   }let p=[a[0]+dx*d/l,a[1]+dz*d/l],q=[a[0]+dx*Math.min(l,d+.17)/l,a[1]+dz*Math.min(l,d+.17)/l];ribbon({points:[p,q]},.018,'#d7d1b5',0,.043)}}}
  // Cap bent ribbons and turning heads with the same radii as the map.
  function disc([x,z],radius,y,c,kind){
   const ring=Array.from({length:20},(_,i)=>ground(x+radius*Math.cos(i*Math.PI/10),z+radius*Math.sin(i*Math.PI/10),y));

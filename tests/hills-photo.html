@@ -35,6 +35,19 @@ function check(value,message){if(!value)throw Error(message)}
 function checkTown(w){
  check(w.town&&w.circles.some(c=>c.island),'Missing mini-roundabout');
  for(const t of ['church','office','warehouse','garage'])check(w.objects.some(o=>o.t===t),'Missing '+t);
+ // Opposite approaches either meet or form clearly separate junctions.
+ const ends=w.roads.filter(r=>r.kind==='lane').flatMap(r=>[r.points[0],r.points.at(-1)]);
+ for(const [x,z] of ends)for(const [u,v] of ends){
+  const gap=Math.hypot(x-u,z-v);
+  check(gap<1e-6||gap>=.9,'Offset junctions too close');
+ }
+ const island=w.circles.find(c=>c.island);
+ check(ends.filter(([x,z])=>Math.hypot(x-island.p[0],z-island.p[1])<1e-6).length===2,'Roundabout off crossroads');
+ for(const {points} of w.roads)for(let i=2;i<points.length;i++){
+  const [a,b]=points[i-2],[x,z]=points[i-1],[u,v]=points[i];
+  const cosine=((x-a)*(u-x)+(z-b)*(v-z))/(Math.hypot(x-a,z-b)*Math.hypot(u-x,v-z));
+  check(cosine>Math.cos(Math.PI/18),'Sharp bend in a short stretch');
+ }
  const segments=w.roads.flatMap(rd=>rd.points.slice(1).map((b,i)=>[rd.points[i],b]));
  function onStreet(x,z){
   return segments.some(([[a,b],[u,v]])=>{

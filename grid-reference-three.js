@@ -80,15 +80,40 @@ function makeEngine(T){
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
  function texture(kind){
   if(textures.has(kind))return textures.get(kind);
-  const fine=['ground','moor','forestfloor','dust','road','rock'].includes(kind),size=fine?1024:256;
+  const stonework=kind==='ashlar',masonry=stonework||kind==='fired';
+  const fine=['ground','moor','forestfloor','dust','road','rock'].includes(kind),size=fine?1024:masonry?512:256;
   const c=document.createElement('canvas');c.width=c.height=size;const ctx=c.getContext('2d'),im=ctx.createImageData(size,size);
   let seed=1234567+Array.from(kind).reduce((a,b)=>Math.imul(a,31)+b.charCodeAt(0),0);const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
   const fields=Array.from({length:16*16},rand);
   function smooth(x,y){let xx=x/16,yy=y/16,i=Math.floor(xx),j=Math.floor(yy),u=xx-i,v=yy-j;u=u*u*(3-2*u);v=v*v*(3-2*v);let g=(a,b)=>fields[(b%16)*16+(a%16)];return (g(i,j)*(1-u)+g(i+1,j)*u)*(1-v)+(g(i,j+1)*(1-u)+g(i+1,j+1)*u)*v}
+  // Periodic courses keep both mortar and bump height seamless at UV wraps.
+  const courses=[];
+  if(masonry){
+   for(let y=0;y<256;){
+    const height=stonework?Math.min(256-y,256-y<=41?256-y:21+Math.floor(17*rand())):16;
+    const count=stonework?4+Math.floor(rand()*3):8;
+    const joints=Array.from({length:count},(_,i)=>(i+(stonework?.54:.08)*(rand()-.5))*256/count);
+    joints.push(joints[0]+256);
+    const course={y,height,joints,offset:stonework?rand()*256:(y%32?16:0),tones:joints.map(()=>rand())};
+    for(let j=0;j<height;j++)courses.push(course);
+    y+=height;
+   }
+  }
   const bump=ctx.createImageData(size,size);
   for(let py=0;py<size;py++)for(let px=0;px<size;px++){
    let x=px*256/size,y=py*256/size,n=rand(),s=smooth(x,y),v=205+35*s+18*(n-.5),h=135+70*s+50*(n-.5),q=(py*size+px)*4;
-   if(kind==='brick'){
+   if(masonry){
+    const warp=stonework?2.8:.45,grain=smooth(x*4,y*4)-.5;
+    const yy=(y+256+warp*(s-.5+.43*grain))%256,row=courses[Math.floor(yy)];
+    const {joints,tones}=row;
+    const xx=(x+256+row.offset-joints[0]+warp*grain)%256+joints[0];
+    let i=0;while(xx>joints[i+1])i++;
+    const joint=Math.min(xx-joints[i],joints[i+1]-xx,yy-row.y,row.y+row.height-yy);
+    const edge=T.MathUtils.clamp((joint+(n-.5)*.45-.44)/(stonework?1.8:.85),0,1);
+    const face=201+40*tones[i]+(stonework?31:17)*grain+15*(s-.5);
+    v=158+(face-158)*edge+26*(n-.5);
+    h=84+edge*(96+30*grain+26*tones[i])+18*(n-.5);
+   }else if(kind==='brick'){
     let row=Math.floor(y/32),u=(x+(row%2)*32)%64,t=y%32,m=u<2||t<2||u>61||t>29;
     v=m?148:218+23*Math.sin(row*12.3+Math.floor((x+(row%2)*32)/64)*8.1)+25*(n-.5)+18*(s-.5);h=m?60:190+35*(n-.5);
    }else if(kind==='roof'){
@@ -195,7 +220,7 @@ function makeEngine(T){
   if(w.type==='forest'&&o.t==='tower')return 'timbervertical';
   return 'brick';
  }
- const scales={ground:4,moor:4,forestfloor:4,dust:9,road:3,asphalt:3,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:4,water:4,wood:5,timber:3.3,timbervertical:4,lunartrack:6,solar:4,plain:1,metal:1,glass:1};
+ const scales={fired:3.55,ashlar:2.75,ground:4,moor:4,forestfloor:4,dust:9,road:3,asphalt:3,paving:4,brick:4.6,roof:5.5,leaves:9,bark:7,rock:4,water:4,wood:5,timber:3.3,timbervertical:4,lunartrack:6,solar:4,plain:1,metal:1,glass:1};
  function seeded(seed){let h=2166136261;for(let c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return ()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296}}
  function landscapeSky(w){
   const grey=lab&&atmosphere(w).weather==='overcast';
@@ -549,6 +574,11 @@ function makeEngine(T){
   for(let o of w.objects){
    if(o.t!=='gable'&&o.t!=='cabin')continue;
    const r=seeded(w.seed+'/roof-tiles/'+o.id),a=o.a+.035,b=o.b+.035,y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang),base=new T.Color(o.c).multiplyScalar(.75);if(w.type==='forest')base.lerp(new T.Color('#565b51'),.48);
+   const tiled=lab&&w.type==='urban';
+   if(tiled){
+    const slate=seeded(w.seed+'/slates/'+o.id)()<.56;
+    base.set(slate?'#53606a':'#a35337').lerp(new T.Color(o.c),.18);
+   }
    const P=(u,v,offset)=>[o.x+u*co-v*si,y+o.h+.20*(1-Math.abs(u)/a)+offset,o.z+u*si+v*co];
    const tri=(a,b,c,col)=>{for(let p of [a,b,c]){positions.push(...p);colors.push(col.r,col.g,col.b);ids.push(o.id)}};
    const quad=(a,b,c,d,col)=>{tri(a,b,c,col);tri(a,c,d,col)};
@@ -558,8 +588,9 @@ function makeEngine(T){
     let outer=a-row*du,inner=Math.max(0,outer-du-.008),shift=(row%2)*dv*.5;
     for(let v=-b-shift;v<b-1e-6;v+=dv){
      const left=Math.max(-b,v+.0008),right=Math.min(b,v+dv-.0008);if(right-left<.004)continue;
-     const mid=(left+right)/2,lift=.007,crest=.005+r()*.004,col=base.clone().multiplyScalar(.77+r()*.43);
+     const mid=(left+right)/2,lift=.007,crest=(tiled?.002:.005)+r()*.004,col=base.clone().multiplyScalar(.77+r()*.43);
      const A=P(side*outer,left,lift),B=P(side*outer,mid,lift+crest),C=P(side*outer,right,lift),D=P(side*inner,left,lift-.002),E=P(side*inner,mid,lift+crest-.002),F=P(side*inner,right,lift-.002);
+     if(tiled)col.multiplyScalar(.96+.09*Math.sin(row*.91+v*4));
      quad(A,B,E,D,col);quad(B,C,F,E,col.clone().multiplyScalar(.94));
      quad(P(side*outer,left,.002),P(side*outer,mid,.002),B,A,col.clone().multiplyScalar(.72));
      quad(P(side*outer,mid,.002),P(side*outer,right,.002),C,B,col.clone().multiplyScalar(.72));tiles++;
@@ -1037,8 +1068,15 @@ function makeEngine(T){
     if(kind==='car'){
      const paint=['#a33e32','#395e7a','#c7c3b8','#5e635e'][Math.floor((x+z)*37)%4];
      part(0,0,.083,.29,.066,.112,paint);
-     part(-.014,0,.136,.167,.045,.099,'#354957');
-     part(-.014,0,.162,.163,.011,.10,paint);
+     part(-.014,0,.136,.132,.045,.099,'#354957');
+     part(-.014,0,.162,.136,.011,.10,paint);
+     for(const s of [-1,1]){
+      const u=-.014+s*.082;
+      add(x+u*co,.137,z+u*si,.057,.007,.099,-a,'#48606d',0,-s*.89);
+      part(.146*s,0,.064,.009,.017,.114,metal);
+      part(.151*s,0,.066,.003,.012,.045,s>0?'#edece0':'#d5ac3d');
+     }
+     part(.146,0,.089,.006,.018,.046,'#21282b');
      part(0,0,.135,.009,.045,.105,metal);
      for(const side of [-1,1]){
       part(.145,side*.037,.087,.006,.019,.027,'#f2e8c7');
@@ -1228,9 +1266,27 @@ function makeEngine(T){
   }
   if(kind==='glass'){
    m.roughness=.14;m.envMapIntensity=1.23;m.metalness=.48;
+   if(w.type==='urban'){
+    // Use the current sky for oblique reflections. Dark, varied interiors
+    // remain visible when facing a window straight on.
+    m.onBeforeCompile=shader=>{
+     shader.uniforms.townSky={value:landscapeSky(w).tex};
+     shader.vertexShader='varying vec3 panePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n panePos=position;');
+     shader.fragmentShader=hillNoise+'uniform sampler2D townSky;varying vec3 panePos;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      vec3 eye=normalize(vViewPosition);
+      vec3 dir=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+      vec3 sky=texture2D(townSky,equirectUv(dir)).rgb;
+      float glint=pow(max(0.,1.-abs(dot(normal,eye))),3.);
+      float pane=hillNoise(vec2(panePos.x+panePos.z,panePos.y)*3.);
+      float blind=.5+.5*sin(panePos.y*580.);
+      diffuseColor.rgb*=.47+.43*pane;
+      totalEmissiveRadiance+=sky*(.17+.35*glint)*smoothstep(-.16,.30,dir.y)+vec3(.024,.02,.014)*blind*pane;`);
+    };
+   }
    return m;
   }
-  if(w.type==='urban'&&kind==='brick'){
+  if(kind==='ashlar'||kind==='fired'){
+   m.bumpScale=kind==='ashlar'?.0035:.0016;
    // Neutral fill for deep street shadows. Keep the brick relief.
    m.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
@@ -1322,7 +1378,10 @@ function makeEngine(T){
      Math.abs(Math.abs(f.v[2][1]-f.v[0][1])-.004)<1e-6)continue;
     const door=lab&&o?.t==='windmill'&&!w.classic&&f.c==='#51483c';
     const sail=lab&&o?.t==='windmill'&&!w.classic&&f.c==='#eee4cb';
-    const kind=door?'millDoor':sail?'sail':lab&&f.kind==='stream'?'channel':finish||source,land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
+    const wall=lab&&w.type==='urban'&&o&&source==='brick'&&(o.t==='church'?'ashlar':'fired');
+    // The procedural courses already supply the joints on these walls.
+    if(wall&&f.v.length===4&&Math.abs(Math.max(...f.v.map(p=>p[1]))-Math.min(...f.v.map(p=>p[1]))-.004)<1e-6)continue;
+    const kind=wall||(door?'millDoor':sail?'sail':lab&&f.kind==='stream'?'channel':finish||source),land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
     let g=groups.get(key);if(!g){g={kind,object:!!o,land,track,p:[],n:[],c:[],uv:[],cover:[],ids:[]};groups.set(key,g)}
     const scale=kind==='limewash'?3.2:lab&&kind==='timber'?7.5:scales[kind]||1;
     // Align wall UVs with the actual face rather than with an arbitrary global axis.
@@ -1341,7 +1400,7 @@ function makeEngine(T){
       const s=climate.season;if(s==='autumn'||s==='winter')shade.lerp(new T.Color(s==='autumn'?'#a29665':'#a5aa91'),s==='autumn'?.16:.23);
      }
      if(w.enhanced&&kind==='leaves'&&o?.t==='tree'&&(climate.season==='autumn'||climate.season==='winter'))shade.lerp(new T.Color(climate.season==='autumn'?'#ac8d4c':'#8d9774'),climate.season==='autumn'?.36:.24);
-     if(lab&&w.type==='urban'&&o&&kind==='brick'){
+     if(wall&&o){
       // Map paint is a clue. Preserve hue on the shaded sides and keep
       // tonal variation from the masonry rather than adding a brown wash.
       const paint=new T.Color(o.c);
@@ -1385,7 +1444,7 @@ function makeEngine(T){
    }
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('grId',new T.Float32BufferAttribute(g.ids,1));geo.computeBoundingSphere();
    if(g.land)geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
-   const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber'].includes(g.kind);
+   const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber','fired','ashlar'].includes(g.kind);
    const surface=['channel','sail','millDoor'].includes(g.kind);
    const material=g.kind==='millDoor'?millDoorMaterial():g.kind==='channel'?streamMaterial(w):g.kind==='sail'?sailMaterial():g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind,w):mat(g.kind);
    let m=new T.Mesh(geo,material);if(g.land||g.track||weathered||surface)m.userData.localMaterial=true;m.castShadow=g.object;m.receiveShadow=true;root.add(m);
