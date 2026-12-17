@@ -3,8 +3,10 @@ const assert=require('node:assert/strict');
 const fs=require('fs');
 const noop=()=>{};
 let els,dirs;
-function elm(){let data;let ctx=new Proxy({createImageData(w,h){return {data:new Uint8ClampedArray(4*w*h)}},putImageData(a){data=a},getImageData(){return data}},{get:(o,k)=>o[k]||noop});return {getContext:()=>ctx,width:520,height:520,getBoundingClientRect:()=>({width:520,height:520,left:0,top:0}),querySelector:id=>els[id]??(els[id]=elm()),querySelectorAll:()=>dirs,parentElement:{querySelector:()=>({insertAdjacentHTML:noop})},replaceChildren:noop,append:noop,appendChild:noop,setAttribute:noop,classList:{toggle:noop},isConnected:true,dataset:{},style:{}}}
-const document={createElement:elm,createTextNode:noop},window={},localStorage={getItem:()=>'classic'},setTimeout=f=>f();
+function elm(){let data;let ctx=new Proxy({createImageData(w,h){return {data:new Uint8ClampedArray(4*w*h)}},putImageData(a){data=a},getImageData(){return data}},{get:(o,k)=>o[k]||noop});return {getContext:()=>ctx,width:520,height:520,getBoundingClientRect:()=>({width:520,height:520,left:0,top:0}),querySelector:id=>els[id]??(els[id]=elm()),querySelectorAll:()=>dirs,parentElement:{querySelector:()=>({insertAdjacentHTML:noop})},replaceChildren:noop,append:noop,appendChild:noop,setAttribute(k,v){this[k]=v},classList:{toggle:noop},isConnected:true,dataset:{},style:{}}}
+const storage=new Map(),key='puzzle-pocket-grid-view-mode';
+const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
+const document={createElement:elm,createTextNode:noop},window={},setTimeout=f=>f();
 const mount=new Function('window','document','localStorage','setTimeout',fs.readFileSync('grid-reference.js','utf8')+';return window.mountGridReference')(window,document,localStorage,setTimeout);
 function test(l,date,mode='daily'){
 const n=[6,8,10][l%3],seed='Puzzle Pocket/grid/v1/'+date+'/'+l,type=['urban','hills','forest','moon'][Math.floor(l/3)];
@@ -12,9 +14,32 @@ let last,answers=[];
 els={};dirs=Array.from({length:8},(_,i)=>({dataset:{d:i/2},classList:{toggle:noop}}));
 const $=id=>els['#g2-'+id];
 const options={n,type,seed,mode,onProgress:p=>last=p,onError:e=>assert.fail(e)};
+if(l===0&&date==='2026-12-16'){
+ const selected=mode=>{
+  for(const id of ['classic','realistic','photographic'])assert.equal($(id)['aria-pressed'],String(mode===id));
+ };
+ mount(elm(),options);
+ selected('photographic');
+ assert.equal(storage.size,0); // A missing renderer must not persist the fallback.
+ storage.set(key,'realistic');
+ mount(elm(),options);
+ selected('realistic');
+ storage.set(key,'classic');
+ mount(elm(),options);
+ selected('photographic');
+ const target=last.target;
+ for(const mode of ['classic','realistic','photographic']){
+  $(mode).onclick();
+  selected(mode);
+  assert.equal(last.target,target);
+  mount(elm(),{...options,progress:last});
+  selected(mode);
+  assert.equal(last.target,target);
+ }
+}
 mount(elm(),options);
-assert.equal($('lab').hidden,false);
-assert.equal(typeof $('lab').onclick,'function');
+assert.equal($('lab'),undefined);
+assert.equal(typeof $('photographic').onclick,'function');
 assert.ok(last);
 if(type==='urban')assert.equal(!!last.districts,mode==='random'||date>='2026-12-18');
 if(type==='urban')assert.equal(!!last.town,mode==='random'||date>='2026-12-19');

@@ -11,7 +11,7 @@
  canvas{display:block;width:100%}
  @media(max-width:720px){section{grid-template-columns:1fr}}
 </style>
-<h1>Hills · Photographic followed by Photo lab</h1>
+<h1>Hills · Previous and current Photographic</h1>
 <p id="summary">Preparing canopy, stream and five round comparisons…</p>
 <div id="game" style="position:absolute;left:-2000px;width:800px;visibility:hidden"></div>
 <script src="grid-reference-three.js"></script>
@@ -24,7 +24,7 @@ const type=new URLSearchParams(location.search).get('type')||'hills';
 if(!['hills','forest','urban','moon'].includes(type))throw Error('Unknown map');
 const summary=document.querySelector('#summary');
 if(type!=='hills'){
- document.title=document.querySelector('h1').textContent=(type==='moon'?'Lunar':type)+' · Photographic followed by Photo lab';
+ document.title=document.querySelector('h1').textContent=(type==='moon'?'Lunar':type)+' · Previous and current Photographic';
  summary.textContent='Preparing five round comparisons…';
 }
 const game=document.querySelector('#game');
@@ -73,33 +73,34 @@ async function compare(){
    title.textContent=i===-2?'A4 east · stream bank':i===-1?'A2 east · tree canopy':target;
    document.body.append(title,pair);
    let baseline,waterArea;
-   for(const lab of [false,true]){
-    let snapshot;
-    GridReferenceThree.render=(dst,w,p,valid,photo,experimental)=>{
-     snapshot={w,p,photo,experimental};
-     return Promise.resolve(true);
-    };
-    button(lab?'lab':'photographic').click();
-    await Promise.resolve();
-    check(snapshot?.photo&&snapshot.experimental===lab,'Style selection failed');
-    if(type==='urban'&&!lab&&i===0)checkTown(snapshot.w);
+   let snapshot;
+   GridReferenceThree.render=(dst,w,p,valid,photo,...extra)=>{
+    snapshot={w,p,photo,extra};
+    return Promise.resolve(true);
+   };
+   button('photographic').click();
+   await Promise.resolve();
+   check(snapshot?.photo&&!snapshot.extra.length&&!button('lab'),'Style selection failed');
+   if(type==='urban'&&i===0)checkTown(snapshot.w);
+   const view=i<0?{px:.5,pz:i===-2?3.5:1.5,dir:1}:snapshot.p;
+   // Only this comparison page opts into the previous renderer.
+   for(const current of [false,true]){
     const image=document.createElement('canvas');
-    image.width=720;image.height=420;image.setAttribute('aria-label',lab?'Photo lab':'Photographic');
+    image.width=720;image.height=420;image.setAttribute('aria-label',current?'Photographic':'Previous Photographic');
     pair.append(image);
-    const view=i<0?{px:.5,pz:i===-2?3.5:1.5,dir:1}:snapshot.p;
-    const ok=await render(image,snapshot.w,view,()=>true,true,lab);
+    const ok=await render(image,snapshot.w,view,()=>true,true,...(current?[]:[false]));
     check(ok&&!image.dataset.photoErrors&&Number(image.dataset.photoMaterials)>0,'Check WebGL and local textures');
     const audit=JSON.parse(image.dataset.landmarkAudit);
     check(audit?.ok,'Insufficient visible landmarks');
     if(i===-2){
      const water=audit.visible.find(v=>v.kind==='stream');
      check(water,'Stream missing');
-     if(!lab)waterArea=water.area;
+     if(!current)waterArea=water.area;
      else check(water.area>=.9*waterArea,'Grass obscured the stream');
     }
     if(i===-1)check(audit.visible.some(v=>v.kind==='tree'),'Tree missing from canopy comparison');
     const ids=audit.visible.sort((a,b)=>a.x-b.x).map(v=>v.id).join(',');
-    if(lab)check(ids===baseline,'Landmarks changed order or visibility');
+    if(current)check(ids===baseline,'Landmarks changed order or visibility');
     else baseline=ids;
     check(progress.target===target,'Puzzle changed during comparison');
    }
@@ -117,7 +118,7 @@ async function compare(){
  }catch(error){summary.textContent='Failed · '+error.message;console.error(error)}
  finally{GridReferenceThree.render=render;restore()}
 }
-const key="puzzle-pocket-grid-view-mode",old=localStorage.getItem(key);
+const key="puzzle-pocket-grid-view-mode-v2",old=localStorage.getItem(key);
 function restore(){if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old)}
 localStorage.setItem(key,"classic");
 mountGridReference(game,{type,seed:type==='hills'?'HillsTest':'LandTest',n:8,mode:'random',
