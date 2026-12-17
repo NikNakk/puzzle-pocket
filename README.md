@@ -8,10 +8,17 @@ Most game code and the 2,091 Word Exchange clue/word pairs are embedded in `inde
 Open `index.html` in a modern browser, or use the separate single-file edition. Some phone file-preview applications do not execute JavaScript; use a full browser or host the files. Browser support for local-file storage varies.
 
 ## Host on GitHub Pages
-1. Create a GitHub repository (e.g. `puzzle-pocket`).
-2. Upload the contents of this ZIP at its root (including `index.html`, `sw.js`, the manifest and the PNG icons).
-3. Under Settings → Pages, choose **Deploy from a branch**, select `main` and `/ (root)`, and save.
-4. GitHub will show the site URL once deployed. Open it on any browser. On iPhone, open the hosted page in Safari and choose Share → Add to Home Screen.
+Choose **GitHub Actions** under Settings → Pages. The deployment workflow tests the main branch, prepares the photographic textures and publishes the site. You can also run it manually from Actions. On iPhone, open the production site in Safari and choose Share → Add to Home Screen.
+
+### Pull request previews
+
+Open the production URL with `pr-<number>/` appended, for example `/puzzle-pocket/pr-6/`. The deployment summary lists links. The banner identifies the PR and its commit and links back to the live game.
+
+The workflow rebuilds from a clean checkout of main and lists **all open same-repository PRs**, including drafts and stacked branches. It refreshes the snapshots on PR changes or a main deployment. Closing a PR removes its preview at the next successful deployment. For a stale page, compare the banner with the PR head, then refresh once Pages has updated.
+
+Previews use the PR's HTML and the scripts listed in `scripts/build-previews.py`. They share main's Three.js and textures, skip installation and offline registration, and prefix saved records, progress and preferences with the PR number. Closing a preview leaves those local records on the device. New entry scripts or storage patterns may require changes to the builder and `tests/previews.py`.
+
+Only give trusted contributors branch write access. The workflow runs main's code and reads PR files as static data. It skips forks. All previews share the production browser origin, so separate storage keys prevent accidental collisions but cannot isolate malicious JavaScript.
 
 Any static HTTPS host also works. The optional manifest and service worker are intended to allow installation and offline use after the first successful online load. Keep all files together. If you edit the site and want to force an updated offline cache, increment the cache name in `sw.js`.
 
