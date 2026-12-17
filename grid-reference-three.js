@@ -447,10 +447,29 @@ function makeEngine(T){
      const style=seeded(w.seed+'/front/'+o.id),metal=new T.Color('#51565a');
      if(o.t==='gable'){
       const v=(style()-.5)*o.b;
-      add(.065,v,o.h+.154,.071,.27,.087,col);
-      add(.065,v,o.h+.29,.09,.025,.105,trim);
-      for(const d of [-.022,.022])add(.065,v+d,o.h+.322,.031,.054,.031,dark);
+      const roof=seeded(w.seed+'/ridge/'+o.id);
+      const stack=townLight?(roof()<.5?-1:1)*o.a*.30:.065;
+      const rise=townLight?roof()*.065-.044:0;
+      add(stack,v,o.h+.154+rise,.071,.27,.087,col);
+      if(townLight&&o.b>.18&&roof()<.62){
+       // A lead-clad dormer on the opposite pitch, set into the roof.
+       const side=-Math.sign(stack),u=side*(o.a+.035)*.69;
+       for(const z of (o.b>.30&&roof()<.5?[-o.b*.49,o.b*.49]:[0])){
+        add(u*.62,z,o.h+.112,Math.abs(u)*.76,.134,.128,metal);
+        add(u*.64,z,o.h+.182,Math.abs(u)*.87,.014,.152,dark);
+        add(u+side*.004,z,o.h+.121,.009,.099,.112,trim);
+        add(u+side*.010,z,o.h+.121,.005,.082,.093,new T.Color('#304754'));
+        add(u+side*.014,z,o.h+.121,.005,.082,.006,trim);
+       }
+      }
+      add(stack,v,o.h+.29+rise,.09,.025,.105,trim);
+      for(const d of [-.022,.022])add(stack,v+d,o.h+.322+rise,.031,.054,.031,dark);
      }else if(o.t==='flat'){
+      if(townLight&&o.a>.16&&seeded(w.seed+'/vent/'+o.id)()<.52){
+       add(-o.a*.34,0,o.h+.074,.143,.122,.154,metal);
+       add(-o.a*.34,0,o.h+.14,.16,.012,.17,trim);
+       for(let j=0;j<4;j++)add(-o.a*.34,0,o.h+.083+j*.014,.132,.006,.16,dark);
+      }
       for(const sign of [-1,1]){
        add(0,sign*o.b,o.h+.057,2*o.a,.033,.021,trim);
        add(sign*o.a,0,o.h+.057,.021,.033,2*o.b,trim);
@@ -1262,17 +1281,22 @@ function makeEngine(T){
  // Loft a rounded body through transverse sections. Cars share a mesh and
  // a zero landmark ID, so they can occlude clues but never count as one.
  function parkedCars(w){
-  const pos=[],colors=[];
+  const pos=[],colors=[],finish=[],curves=new Map();
   for(const [kind,x,z,a] of w.furniture||[]){
    if(kind!=='car')continue;
    const co=Math.cos(a),si=Math.sin(a),rand=seeded(w.seed+'/car/'+x+'/'+z);
    const paint=new T.Color(['#903b33','#395e7a','#c7c3b8','#5e635e'][Math.floor((x+z)*37)%4]);
    const tyre='#16191c',rim='#a4aab0',dark='#24292d',estate=rand()<.45;
-   function quad(A,B,C,D,color){
+   function quad(A,B,C,D,color,surface=0,smooth=false){
     const c=new T.Color(color);
-    for(const [u,y,v] of [A,B,C,A,C,D]){
+    for(const point of D===A?[A,B,C]:[A,B,C,A,C,D]){
+     const [u,y,v]=point;
+     if(smooth){
+      if(!curves.has(point))curves.set(point,[]);
+      curves.get(point).push(finish.length);
+     }
      pos.push(x+u*co-v*si,y,z+u*si+v*co);
-     colors.push(c.r,c.g,c.b);
+     colors.push(c.r,c.g,c.b);finish.push(surface);
     }
    }
    // Half width, belt line, roof height and roof width at each station.
@@ -1291,23 +1315,67 @@ function makeEngine(T){
     for(let k=0;k<12;k++){
      const i=Math.min(k,11-k),glass=i===3&&[3,4,6,7].includes(j)||i>=4&&(j===7||j===(estate?2:3));
      const color=glass?(i>=4?'#526774':'#24343f'):i===0?dark:paint.clone().multiplyScalar([1,.74,1.34,.88,1.15,1][i]);
-     quad(A[k],A[k+1],B[k+1],B[k],color);
+     if(!glass){
+      quad(A[k],A[k+1],B[k+1],B[k],color,i===0?0:1,i>=4);
+      continue;
+     }
+     // One continuous windscreen across the roof, with narrow pillars.
+     const screen=i>=4;
+     if(screen&&k!==4)continue;
+     const end=screen?8:k+1,p=A[k],q=A[end],r=B[end],t=B[k];
+     const inset=(x,y)=>p.map((_,l)=>(p[l]*(1-y)+q[l]*y)*(1-x)+(t[l]*(1-y)+r[l]*y)*x);
+     const left=j===4?0:.07,right=j===3&&!screen?1:.93,border=screen?.042:.075;
+     const L=inset(left,border),M=inset(left,1-border),N=inset(right,1-border),R=inset(right,border);
+     quad(L,M,N,R,color,2);
+     if(screen&&j===7){
+      for(const y of [.08,.49]){
+       const blade=(x,y)=>{const v=inset(x,y);v[1]+=.0006;return v};
+       quad(blade(.87,y),blade(.84,y+.38),blade(.865,y+.38),blade(.895,y),tyre);
+      }
+     }
+     quad(p,L,R,t,paint,1);quad(M,q,r,N,paint,1);
+     if(left)quad(p,q,M,L,dark);
+     if(right<1)quad(R,N,r,t,dark);
+     if(screen){
+      // Cap the shallow crown where the flat glazing meets the roof.
+      for(const row of [A,B]){
+       const mid=[row[4][0],row[4][1],0];
+       for(let n=4;n<8;n++)quad(row[n],row[n+1],mid,row[n],dark);
+      }
+     }
     }
    }
    for(const s of [-1,1]){
     const row=s>0?rings.at(-1):rings[0],u=s>0?.1442:-.1462;
     for(let i=0;i<6;i++)quad(row[i],row[i+1],row[11-i],row[12-i],paint);
     const strip=(v,y,b,h,c,d=0)=>quad(...[[-1,0],[1,0],[1,1],[-1,1]].map(([j,l])=>[u+s*d,y+l*h,v+j*b]),c);
-    strip(0,.051,.038,.012,dark);
+    strip(0,.051,.033,.012,dark);
     strip(0,.049,.041,.002,rim,.001);
-    strip(0,.067,.026,.012,s>0?dark:paint);
-    if(s>0)for(let j=0;j<3;j++)strip(0,.068+j*.004,.024,.001,'#687078',.001);
+    if(s>0){
+     quad([u,.066,-.017],[u,.066,.017],[u,.08,.025],[u,.08,-.025],tyre);
+     strip(0,.071,.004,.006,rim,.0016);
+    }
+    if(s>0)for(let j=0;j<3;j++)strip(0,.068+j*.004,.017+j*.002,.001,'#687078',.001);
     strip(0,.055,.017,.009,s>0?'#ebebdc':'#d9a337',.001);
     for(const side of [-1,1]){
-     strip(side*.033,.07,.010,.008,s>0?'#e6e9de':'#a6120a');
-     strip(side*.033,.078,.01,.002,'#eac981');
-     strip(side*.034,.071,.002,.006,rim,.001);
+     const lamp=(v,y,d)=>[u+s*d,y,side*v];
+     quad(lamp(.024,.071,.0005),lamp(.042,.068,.0005),lamp(.042,.081,.0005),lamp(.019,.078,.0005),s>0?'#8d9da3':'#ac2116');
+     quad(lamp(.042,.068,.0005),lamp(.056,.076,-.023),lamp(.054,.09,-.023),lamp(.042,.081,.0005),s>0?'#bac3c0':'#8b241a');
+     strip(side*.032,.073,.005,.005,s>0?'#fff9db':'#e4b598',.001);
+     strip(side*.04,.072,.0016,.007,'#eda74e',.001);
+     strip(side*.034,.055,.004,.004,dark,.001);
     }
+    const side=(u,y,b,h,d,c)=>quad([u-b,y,s*d],[u+b,y,s*d],[u+b,y+h,s*d],[u-b,y+h,s*d],c);
+    for(const x of [-.072,-.009])side(x,.091,.009,.0025,.0596,rim);
+    side(-.021,.062,.0007,.035,.0594,dark);
+    side(.043,.100,.009,.008,.06,dark);
+    // Tapered wing mirror, painted cap and black rubber surround.
+    const mirror=(u,v,y)=>[u,y,v*s];
+    for(const [y,h,c] of [[.104,.004,dark],[.108,.007,paint]]){
+     quad(mirror(.038,.056,y),mirror(.049,.072,y),mirror(.048,.071,y+h),mirror(.037,.056,y+h),c);
+     quad(mirror(.049,.072,y),mirror(.034,.072,y),mirror(.034,.071,y+h),mirror(.048,.071,y+h),c);
+    }
+    quad(mirror(.037,.056,.115),mirror(.048,.071,.115),mirror(.034,.071,.115),mirror(.033,.056,.115),paint);
     for(const u of [-.094,.094]){
      const wheel=(r,yaw,b)=>[u+r*Math.cos(yaw),.055+r*Math.sin(yaw),s*b];
      for(let j=0;j<16;j++){
@@ -1324,6 +1392,30 @@ function makeEngine(T){
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
   const mesh=new T.Mesh(geo,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true,roughness:.30,metalness:.32,envMapIntensity:.74}));
+  // Smooth neighbouring bonnet and roof panels without rounding the
+  // window surrounds, grille or tyres. Only ring vertices share a key.
+  const normals=geo.attributes.normal,sum=new T.Vector3(),face=new T.Vector3();
+  for(const indices of curves.values()){
+   sum.set(0,0,0);
+   for(const i of indices)sum.add(face.fromBufferAttribute(normals,i));
+   sum.normalize();
+   for(const i of indices)normals.setXYZ(i,sum.x,sum.y,sum.z);
+  }
+  if(townLight){
+   geo.setAttribute('finish',new T.Float32BufferAttribute(finish,1));
+   mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.carSky={value:landscapeSky(w).tex};
+    shader.vertexShader='attribute float finish;varying float coat;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n coat=finish;');
+    shader.fragmentShader='uniform sampler2D carSky;varying float coat;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+     if(coat>.5){
+      vec3 ray=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+      vec3 sky=texture2D(carSky,equirectUv(ray)).rgb;
+      float light=smoothstep(.08,.57,ray.y);
+      if(coat>1.5)diffuseColor.rgb*=.26;
+      totalEmissiveRadiance+=sky*light*(coat>1.5?.18:.032);
+     }`);
+   };
+  }
   mesh.castShadow=mesh.receiveShadow=mesh.userData.localMaterial=true;root.add(mesh);
  }
  function biomeDetails(w){
@@ -1568,8 +1660,8 @@ function makeEngine(T){
     m.onBeforeCompile=shader=>{
      shader.uniforms.blocks={value:town};shader.uniforms.sideLength={value:w.n};
      shader.uniforms.townSky={value:landscapeSky(w).tex};
-     shader.vertexShader='varying vec3 panePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n panePos=position;');
-     shader.fragmentShader=hillNoise+'uniform sampler2D townSky,blocks;uniform float sideLength;varying vec3 panePos;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+     shader.vertexShader='attribute vec3 grCover;varying vec3 pane;varying vec3 panePos;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n panePos=position;pane=grCover;');
+     shader.fragmentShader=hillNoise+'uniform sampler2D townSky,blocks;uniform float sideLength;varying vec3 pane;varying vec3 panePos;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
       vec3 eye=normalize(vViewPosition);
       vec3 dir=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
       vec3 sky=texture2D(townSky,equirectUv(dir)).rgb;
@@ -1584,10 +1676,18 @@ function makeEngine(T){
        }
       }
       float glint=pow(max(0.,1.-abs(dot(normal,eye))),3.);
-      float pane=hillNoise(vec2(panePos.x+panePos.z,panePos.y)*3.);
-      float blind=.5+.5*sin(panePos.y*580.);
-      diffuseColor.rgb*=.47+.43*pane;
-      totalEmissiveRadiance+=reflected*(.18+.41*glint)+vec3(.024,.02,.014)*blind*pane;`);
+      // Offset the curtains behind the glass according to viewing angle.
+      vec3 view=inverseTransformDirection(eye,viewMatrix);
+      vec3 n=inverseTransformDirection(normal,viewMatrix);
+      vec2 uv=pane.xy-.092*vec2(dot(view.xz,abs(n.zx)),view.y)/max(.34,abs(dot(eye,normal)));
+      float edge=min(uv.x,1.-uv.x);
+      float reveal=smoothstep(.0,.06,min(edge,min(uv.y,1.-uv.y)));
+      float folds=.66+.24*sin(uv.x*57.)+.1*sin(uv.x*94.);
+      float curtains=folds*(1.-smoothstep(.12,.15,edge-.17*pane.z));
+      float blind=(.55+.18*sin(uv.y*114.))*smoothstep(pane.z-.02,pane.z,uv.y);
+      float cloth=pane.z<0.?0.:pane.z<.45?blind:curtains;
+      diffuseColor.rgb*=.27+.24*reveal;
+      totalEmissiveRadiance+=reflected*(.22+.47*glint)+vec3(.22,.195,.16)*cloth*reveal*(1.-glint);`);
     };
    }
    return m;
@@ -1736,6 +1836,11 @@ function makeEngine(T){
       const s=climate.season;if(s==='autumn'||s==='winter')shade.lerp(new T.Color(s==='autumn'?'#a29665':'#a5aa91'),s==='autumn'?.16:.23);
      }
      if(w.enhanced&&kind==='leaves'&&o?.t==='tree'&&(climate.season==='autumn'||climate.season==='winter'))shade.lerp(new T.Color(climate.season==='autumn'?'#ac8d4c':'#8d9774'),climate.season==='autumn'?.36:.24);
+     if(townLight&&kind==='glass'&&o){
+      const corner=f.v.indexOf(v),p=f.v[0];
+      g.cover.push(corner===1||corner===2?1:0,corner>=2?1:0,
+       o.t==='church'||o.t==='office'||o.front==='shop'&&p[1]<.28?-1:Math.abs(Math.sin(p[0]*73+p[1]*47+p[2]*31+o.id)));
+     }
      if(wall&&o){
       // Interpolate distance along the wall to place the soft penumbra
       // under each actual sill, including the rotated terraces.
@@ -1785,7 +1890,7 @@ function makeEngine(T){
     keys.forEach((key,j)=>new T.Vector3().fromArray(g.n,j*3).lerp(sums.get(key),.74).normalize().toArray(g.n,j*3));
    }
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('grId',new T.Float32BufferAttribute(g.ids,1));geo.computeBoundingSphere();
-   if(g.land||g.kind==='fired'||g.kind==='ashlar'||g.kind==='render')geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
+   if(g.land||(townLight&&g.kind==='glass'&&g.object)||g.kind==='fired'||g.kind==='ashlar'||g.kind==='render')geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
    const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber','fired','ashlar','render'].includes(g.kind);
    const surface=['channel','sail','millDoor'].includes(g.kind);
    const paving=townLight&&g.kind==='paving';
