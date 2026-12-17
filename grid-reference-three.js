@@ -183,6 +183,7 @@ function makeEngine(T){
    const a=chroma(f.c),distance=hex=>chroma(hex).reduce((sum,x,i)=>sum+(x-a[i])**2,0);
    return distance('#795d45')<=distance(o.c)?'bark':'leaves';
   }
+  if(w.town&&f.c==='#505967')return 'plain';
   if(o.t==='rock'||o.t==='crater')return 'rock';
   if(o.t==='pond')return 'water';
   if(o.t==='solar')return f.c===o.c?'solar':'metal';
@@ -1029,10 +1030,46 @@ function makeEngine(T){
     }
    }
   }else if(w.type==='urban'){
+   // Small details use the kerb batch and have no landmark ID.
+   for(const [kind,x,z,a,len] of w.furniture||[]){
+    const metal='#434d4e',wood='#996741',co=Math.cos(a),si=Math.sin(a);
+    const part=(u,v,y,l,h,d,c)=>add(x+u*co-v*si,y,z+u*si+v*co,l,h,d,-a,c);
+    if(kind==='car'){
+     const paint=['#a33e32','#395e7a','#c7c3b8','#5e635e'][Math.floor((x+z)*37)%4];
+     part(0,0,.083,.29,.066,.112,paint);
+     part(-.014,0,.136,.167,.045,.099,'#354957');
+     part(-.014,0,.162,.163,.011,.10,paint);
+     part(0,0,.135,.009,.045,.105,metal);
+     for(const side of [-1,1]){
+      part(.145,side*.037,.087,.006,.019,.027,'#f2e8c7');
+      part(-.145,side*.037,.087,.006,.021,.027,'#9b2217');
+      for(const u of [-.094,.094]){
+       for(const tilt of [0,Math.PI/4])add(x+u*co-side*.051*si,.055,z+u*si+side*.051*co,.039,.039,.021,-a,'#242628',0,tilt);
+       part(u,side*.062,.055,.021,.021,.003,'#929698');
+      }
+     }
+    }else if(kind==='bench'){
+     for(let i=-1;i<=1;i++)part(0,i*.024,.065,.26,.012,.021,wood);
+     for(const u of [-.095,.095])part(u,0,.034,.015,.062,.065,metal);
+     part(0,-.035,.104,.26,.083,.012,wood);
+    }else if(kind==='hedge'){
+     for(let j=0;j<10;j++){
+      const h=.08+.033*Math.sin(j*2+z);
+      part(len*(j-4.5)/10,0,h/2,len*.102,h,.075,j%2?'#526733':'#455c30');
+     }
+    }else{
+     const h=kind==='lamp'?.51:.115;
+     part(0,0,h/2,.016,h,.016,metal);
+     part(0,0,.046,.031,.078,.031,metal);
+     part(0,0,h,.029,.024,.029,'#e4d9b5');
+     if(kind==='lamp')part(.019,0,h+.017,.092,.014,.039,metal);
+    }
+   }
    for(let rd of w.roads)for(let j=1;j<rd.points.length;j++){
     let a=rd.points[j-1],b=rd.points[j],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz),ang=Math.atan2(dz,dx),N=Math.ceil(l/.095);
     for(let k=0;k<N;k++)for(let sign of [-1,1]){
      const u=(k+.5)/N,x=a[0]+u*dx-sign*dz/l*(rd.width/2+.025),z=a[1]+u*dz+sign*dx/l*(rd.width/2+.025);
+     if(w.circles?.some(c=>Math.hypot(x-c.p[0],z-c.p[1])<c.r+.04))continue;
      // No kerb stones across street junctions.
      if(w.roads.some(other=>other!==rd&&other.points.slice(1).some((q,j)=>{let p=other.points[j],vx=q[0]-p[0],vz=q[1]-p[1],f=Math.max(0,Math.min(1,((x-p[0])*vx+(z-p[1])*vz)/(vx*vx+vz*vz||1)));return Math.hypot(x-p[0]-f*vx,z-p[1]-f*vz)<other.width/2+.1})))continue;
      add(x,.026,z,l/N*.94,.025,.025,-ang,'#aaa89b')

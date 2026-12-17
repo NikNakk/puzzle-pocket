@@ -32,6 +32,22 @@ const render=GridReferenceThree.render;
 let progress, busy=false;
 const button=name=>game.querySelector('#g2-'+name);
 function check(value,message){if(!value)throw Error(message)}
+function checkTown(w){
+ check(w.town&&w.circles.some(c=>c.island),'Missing mini-roundabout');
+ for(const t of ['church','office','warehouse','garage'])check(w.objects.some(o=>o.t===t),'Missing '+t);
+ const segments=w.roads.flatMap(rd=>rd.points.slice(1).map((b,i)=>[rd.points[i],b]));
+ function onStreet(x,z){
+  return segments.some(([[a,b],[u,v]])=>{
+   const dx=u-a,dz=v-b,t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz)));
+   return Math.hypot(x-a-t*dx,z-b-t*dz)<1e-6;
+  });
+ }
+ for(const {px,pz} of w.positions){
+  check(onStreet(px,pz),'Camera off the road');
+  for(const [kind,x,z] of w.furniture)if(kind==='car')check(Math.hypot(px-x,pz-z)>=.39,'Parked car too close');
+  for(const {p,island} of w.circles)if(island)check(Math.hypot(px-p[0],pz-p[1])>=.15,'Camera on roundabout');
+ }
+}
 async function compare(){
  if(busy)return;
  busy=true;
@@ -53,6 +69,7 @@ async function compare(){
     button(lab?'lab':'photographic').click();
     await Promise.resolve();
     check(snapshot?.photo&&snapshot.experimental===lab,'Style selection failed');
+    if(type==='urban'&&!lab&&i===0)checkTown(snapshot.w);
     const image=document.createElement('canvas');
     image.width=720;image.height=420;image.setAttribute('aria-label',lab?'Photo lab':'Photographic');
     pair.append(image);
