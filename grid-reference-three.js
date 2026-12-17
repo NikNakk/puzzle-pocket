@@ -257,7 +257,7 @@ function makeEngine(T){
    const season=atmosphere(w).season;if(!pine&&season==='autumn')color.lerp(new T.Color('#ac8d4c'),.36);if(!pine&&season==='winter')color.lerp(new T.Color('#8d9774'),.24);
    // A separate stream keeps the existing branch layout and other objects stable.
    // Extra sprays can change which pines qualify as clues in dense woodland.
-   const tips=lab&&w.type!=='forest'?seeded(w.seed+'/leaf-tips/'+o.id):null;
+   const tips=lab&&w.type==='hills'?seeded(w.seed+'/leaf-tips/'+o.id):null;
    const branch=(start,end,rad)=>{let d=end.clone().sub(start);if(d.lengthSq()<1e-8)return;branches.push({id:o.id,mid:start.clone().addScaledVector(d,.5),rot:new T.Quaternion().setFromUnitVectors(up,d.clone().normalize()),len:d.length(),rad,color:new T.Color('#795d45').multiplyScalar(.70+r()*.42)})};
    const leanX=(r()-.5)*a*.18,leanZ=(r()-.5)*b*.18,crownWidth=.84+r()*.16;
    const tiers=pine?[[.25,.70],[.40,.65],[.55,.49],[.69,.35],[.81,.22],[.91,.09]]:[[.42,.46],[.54,.72],[.67,.75],[.79,.55],[.89,.31]];
@@ -317,6 +317,8 @@ function makeEngine(T){
  }
  // Architectural relief stays close to the original footprint, preserving the map clues.
  function architecturalDetail(w){
+  // New districts share the same silhouettes in both photographic views.
+  const detailed=lab||(usePhoto&&w.districts);
   const rows=[],TINT=new T.Color('#c9c3ae'),dark=new T.Color('#635b50');
   for(let o of w.objects.filter(o=>['flat','gable','cabin','tower'].includes(o.t)&&!(o.t==='tower'&&w.lookout))){
    const y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang);
@@ -324,11 +326,11 @@ function makeEngine(T){
    const col=new T.Color(o.c),trim=col.clone().lerp(TINT,.52),rowsN=Math.max(1,Math.floor(o.h/.26));
    for(let side=0;side<4;side++){
     let span=side%2?o.b:o.a,dep=side%2?o.a:o.b;
-    for(let j=0;j<rowsN;j++)for(let m of [-1,1]){
+    for(let j=o.front==='shop'&&side%2===0?1:0;j<rowsN;j++)for(let m of [-1,1]){
      let u=m*span*.48,k=.11+j*(o.h-.12)/rowsN,ww=span*.22,hh=Math.min(.13,o.h*.24);
      // Match the original windows, now with projecting sills and lintels.
      let local=(k,depth,width,height,color)=>{if(side%2)add((side===1?1:-1)*(dep+depth),u,k,.017,height,width,color);else add(u,(side===0?-1:1)*(dep+depth),k,width,height,.017,color)};
-     if(lab){
+     if(detailed){
       // Project the jambs past the glazing, preserving the window centres.
       const centre=u;
       for(const sign of [-1,1]){
@@ -342,7 +344,7 @@ function makeEngine(T){
      local(k-.009,.012,ww*2+.024,.014,trim);local(k+hh+.006,.010,ww*2+.012,.011,col.clone().multiplyScalar(.80));
     }
    }
-   if(lab){
+   if(detailed){
     const door=Math.min(.23,o.h*.48),half=o.a*.15;
     for(const sign of [-1,1]){
      const v=sign*(o.b+.016);
@@ -354,6 +356,29 @@ function makeEngine(T){
      const foot=w.surfaceHeight(o.x-v*si,o.z+v*co)-y;
      const drop=Math.max(.016,.022-foot);
      add(0,v,.016-drop/2,half*2+.035,drop,.056,dark);
+    }
+    if(w.type==='urban'){
+     const style=seeded(w.seed+'/front/'+o.id),metal=new T.Color('#51565a');
+     if(o.t==='gable'){
+      const v=(style()-.5)*o.b;
+      add(.065,v,o.h+.154,.071,.27,.087,col);
+      add(.065,v,o.h+.29,.09,.025,.105,trim);
+      for(const d of [-.022,.022])add(.065,v+d,o.h+.322,.031,.054,.031,dark);
+     }else if(o.t==='flat'){
+      for(const sign of [-1,1]){
+       add(0,sign*o.b,o.h+.057,2*o.a,.033,.021,trim);
+       add(sign*o.a,0,o.h+.057,.021,.033,2*o.b,trim);
+      }
+     }
+     const canopy=!o.front&&style()<.55,cloth=new T.Color(style()<.5?'#335853':'#823e31');
+     for(const sign of [-1,1]){
+      add(o.a*.86,sign*(o.b+.009),o.h/2,.013,o.h,.014,metal);
+      if(canopy){
+       const k=door+.045;
+       add(0,sign*(o.b+.029),k,half*3.2,.013,.066,cloth);
+       add(0,sign*(o.b+.057),k-.011,half*3.2,.019,.009,cloth);
+      }
+     }
     }
     if(o.t==='cabin')for(const side of [-1,1]){
      const u=side*(o.a+.034);
@@ -372,8 +397,10 @@ function makeEngine(T){
    }
    if(o.t==='gable'||o.t==='cabin'){
     add(-o.a-.025,0,o.h-.006,.022,.025,2*o.b+.06,trim);add(o.a+.025,0,o.h-.006,.022,.025,2*o.b+.06,trim);
+    if(!detailed||w.type!=='urban'){
     // A chimney beside the ridge, not taller than the existing roof silhouette by more than 0.02.
     add(o.a*.28,o.b*.49,o.h+.12,.06,.19,.06,col.clone().multiplyScalar(.70));add(o.a*.28,o.b*.49,o.h+.217,.073,.018,.073,dark);
+    }
    }
   }
   if(!rows.length)return;
@@ -394,12 +421,14 @@ function makeEngine(T){
   const mat=new T.MeshBasicMaterial({map:contactTexture,transparent:true,opacity:.65,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}),m=new T.Mesh(geo,mat);m.userData.localMaterial=true;m.renderOrder=1;root.add(m);
  }
  function smallGroundDetail(w,view=null){
+  // Even short grass can hide the foot of a distant building across a park.
+  const fine=lab||(usePhoto&&w.districts);
   let r=seeded(w.seed+'/microground/v3'+(view?'/'+view.px+'/'+view.pz+'/'+view.dir:'')),n=w.n,rows=[],moon=w.type==='moon',urban=w.type==='urban',forest=w.type==='forest';
   const H=w.surfaceHeight||w.H;
   const segs=[];for(let rd of w.roads)for(let i=1;i<rd.points.length;i++){let a=rd.points[i-1],b=rd.points[i],dx=b[0]-a[0],dz=b[1]-a[1];segs.push({a,dx,dz,len:dx*dx+dz*dz||1,margin:rd.width/2+(urban?.11:.035)})}
   // The water and bank are draped over the terrain. Reserve both, plus
   // enough room for the blade tips to lean without crossing a mapped feature.
-  if(lab)for(const f of w.features||[]){
+  if(fine)for(const f of w.features||[]){
    for(let i=1;i<f.points.length;i++){
     const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1];
     segs.push({a,dx,dz,len:dx*dx+dz*dz||1,margin:f.width/2+(f.kind==='stream'?.070:.042)});
@@ -416,12 +445,12 @@ function makeEngine(T){
   // fans fill the gaps between tussocks without tall grass across the path.
   const dir=view?(Number.isInteger(view.dir)?[[0,-1],[1,0],[0,1],[-1,0]][view.dir]:[Math.sin(view.dir*Math.PI/2),-Math.cos(view.dir*Math.PI/2)]):null;
   for(let i=0;i<count;i++){
-   let x,z;if(view){let d=.10+(lab?Math.pow(r(),.76):Math.sqrt(r()))*1.7,side=(r()-.5)*(lab?2.62:2.2)*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
+   let x,z;if(view){let d=.10+(fine?Math.pow(r(),.76):Math.sqrt(r()))*1.7,side=(r()-.5)*(fine?2.62:2.2)*d;x=view.px+dir[0]*d-dir[1]*side;z=view.pz+dir[1]*d+dir[0]*side;if(x<0||z<0||x>n||z>n)continue}else{x=r()*n;z=r()*n}
    let ctx=terrainContext(w,x,z),patch=moon?.52+.30*ctx.patch:.20+.72*ctx.green;
    if(r()>patch||!clear(x,z))continue;
    let h=view?(moon?.003+r()*.007:.010+r()*.020):(moon?.006+r()*.014:forest?.014+r()*.024:.015+r()*.025);if(!moon)h*=.65+.40*ctx.green;
    let c=moon?new T.Color(r()<.5?'#827d7b':'#a39d97'):new T.Color(forest?'#9a8962':'#b2a36e').lerp(new T.Color(urban?'#668f3b':forest?'#58783b':'#71883f'),Math.max(0,Math.min(1,ctx.green+(r()-.5)*.25)));
-   if(lab&&!moon){
+   if(fine&&!moon){
     // One continuous patch pattern controls colour, height and spread.
     // Keep the longest blades back from roads and steep exposed rock.
     const growth=smoothstep(.14,.85,ctx.patch)*ctx.green;
@@ -430,7 +459,7 @@ function makeEngine(T){
     c.lerp(new T.Color('#527135'),growth*.60);
     c.lerp(new T.Color('#b5aa68'),.06+.33*(1-ctx.patch)).multiplyScalar(.54+.33*ctx.green);
    }
-   if(lab&&moon){
+   if(fine&&moon){
     // Break up the uniform gravel field without moving the mapped boulders.
     h*=.32+.58*ctx.patch;
     c.lerp(new T.Color('#aba9a7'),.42);
@@ -443,7 +472,7 @@ function makeEngine(T){
   else{
    // Curved tapered blades in several orientations, with dark bases and bright tips.
    const p=[],colors=[],idx=[];
-   if(lab){
+   if(fine){
     // Ten curved blades with three triangles each, splayed from
     // separate roots. The same mesh is instanced over the whole slope.
     for(let i=0;i<10;i++){
@@ -463,7 +492,7 @@ function makeEngine(T){
    }
    geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
   }
-  if(lab&&!moon){
+  if(fine&&!moon){
    const normal=geo.attributes.normal;
    for(let i=0;i<normal.count;i++){
     const a=Math.floor(i/5)*2.39996;
@@ -472,13 +501,13 @@ function makeEngine(T){
   }
   const mat=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:!moon,roughness:1,envMapIntensity:.12}),mesh=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
   // Thin grass transmits light. Use the same sky-facing normal on both faces.
-  if(lab&&!moon){
+  if(fine&&!moon){
    mat.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
      '#include <normal_fragment_begin>\n if(!gl_FrontFacing)normal=-normal;');
    };
   }
-  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:lab?v.h*1.22:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
+  rows.forEach((v,i)=>{obj.position.set(v.x,v.y,v.z);obj.rotation.y=v.angle;let size=moon?v.h*.8:fine?v.h*1.22:v.h*.95;obj.scale.set(size,v.h,size);obj.updateMatrix();mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,v.c)});mesh.receiveShadow=true;root.add(mesh);return mesh;
  }
 
  // Render-only rock subdivision: shared-edge samples use the same world-coordinate
@@ -1012,6 +1041,26 @@ function makeEngine(T){
   }else if(w.type==='moon'){
    for(let o of w.objects){
     const y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang),local=(u,v,k,sx,sy,sz,c)=>add(o.x+u*co-v*si,y+k,o.z+u*si+v*co,sx,sy,sz,-o.ang,c,o.id);
+    if(lab&&o.t==='module'){
+     // Insulated corner posts, glazing dividers and a service hatch.
+     for(const s of [-1,1]){
+      local(s*.08,-o.b-.009,.24,.012,.127,.012,'#a8b3bc');
+      for(const t of [-1,1])local(s*(o.a-.016),t*o.b,.20,.03,.40,.022,'#e3e3dc');
+      local(s*(o.a+.005),0,.16,.015,.25,.17,'#535d65');
+      local(s*(o.a+.015),0,.16,.012,.214,.135,'#ced4d5');
+      local(s*(o.a+.023),0,.207,.009,.055,.088,'#293847');
+     }
+    }
+    if(lab&&o.t==='habitat'){
+     // Follow the 16 facets of the existing pressure shell.
+     for(let i=0;i<16;i++){
+      const a=o.ang+(i+.5)*Math.PI/8;
+      for(const [level,radius] of [[.13,.257],[.235,.235]]){
+       add(o.x+Math.cos(a)*radius,y+level,o.z+Math.sin(a)*radius,.014,.014,.40*radius,-a,'#828e96',o.id);
+      }
+      if(i%2===0)add(o.x+Math.cos(a)*.248,y+.181,o.z+Math.sin(a)*.248,.017,.052,.068,-a,'#2c4253',o.id);
+     }
+    }
     if(o.t==='module'){
      for(let sign of [-1,1]){local(0,sign*(o.b+.006),.07,2*o.a,.025,.018,'#747a85');local(0,sign*(o.b+.006),o.h-.035,2*o.a,.027,.018,'#b9bec4')}
      for(let k=0;k<4;k++)local(-o.a+(k+.5)*o.a/2,o.b+.008,o.h*.5,.015,o.h*.83,.020,'#a7adb2');
@@ -1144,6 +1193,14 @@ function makeEngine(T){
    m.roughness=.14;m.envMapIntensity=1.23;m.metalness=.48;
    return m;
   }
+  if(w.type==='urban'&&kind==='brick'){
+   // Neutral fill for deep street shadows. Keep the brick relief.
+   m.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',
+     '#include <emissivemap_fragment>\n totalEmissiveRadiance+=diffuseColor.rgb*.14;');
+   };
+   return m;
+  }
   const stone=kind==='rock';
   if(stone){
    // The original tangent basis changes at every facet. Derive relief from
@@ -1201,8 +1258,17 @@ function makeEngine(T){
    for(let j=1;j<f.v.length-1;j++){
     let a=f.v[0],b=f.v[j],c=f.v[j+1];
     if(o&&(o.t==='tree'||o.t==='pine')&&classify(w,f,o,{y:0})==='leaves'){
-     const crown=w.type==='forest'?.88:lab?.36:.70;
-     const taper=v=>[o.x+(v[0]-o.x)*crown,v[1],o.z+(v[2]-o.z)*crown];a=taper(a);b=taper(b);c=taper(c);
+     const crown=w.type==='forest'?.88:lab&&w.type==='hills'?.36:.70;
+     const taper=v=>{
+      const x=v[0]-o.x,z=v[2]-o.z;
+      let scale=crown;
+      if(lab&&w.type==='forest'){
+       // Shared vertices get the same offset, leaving the branch tips intact.
+       const phase=o.id*2.4+v[1]*14;
+       scale*=.94+.10*Math.sin(3*Math.atan2(z,x)+phase);
+      }
+      return [o.x+x*scale,v[1],o.z+z*scale];
+     };a=taper(a);b=taper(b);c=taper(c);
     }
     let n=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).cross(new T.Vector3(c[0]-a[0],c[1]-a[1],c[2]-a[2]));
     if(n.lengthSq()<1e-14)continue;n.normalize();
@@ -1239,17 +1305,21 @@ function makeEngine(T){
      }
      if(w.enhanced&&kind==='leaves'&&o?.t==='tree'&&(climate.season==='autumn'||climate.season==='winter'))shade.lerp(new T.Color(climate.season==='autumn'?'#ac8d4c':'#8d9774'),climate.season==='autumn'?.36:.24);
      if(lab&&w.type==='urban'&&o&&kind==='brick'){
-      // Retain the hue used as a map clue, with a darker plinth.
-      shade.lerp(new T.Color('#b69f88'),.15).multiplyScalar(.68+.32*smoothstep(0,.17,v[1]));
+      // Map paint is a clue. Preserve hue on the shaded sides and keep
+      // tonal variation from the masonry rather than adding a brown wash.
+      const paint=new T.Color(o.c);
+      const grey=(paint.r+paint.g+paint.b)/3;
+      paint.lerp(new T.Color(grey,grey,grey),-.24);
+      shade.lerp(paint,.72).multiplyScalar(1.20+.26*smoothstep(0,.15,v[1]));
      }
      if(kind==='limewash')shade.lerp(new T.Color('#e2ddca'),.47);
-     if(lab&&kind==='timber')shade.lerp(new T.Color('#8d6345'),.45);
-     if(lab&&o&&['windmill','tower','cabin'].includes(o.t)&&source==='brick'){
+     if(lab&&kind==='timber'&&w.type==='hills')shade.lerp(new T.Color('#8d6345'),.45);
+     if(lab&&w.type!=='urban'&&o&&['windmill','tower','cabin'].includes(o.t)&&source==='brick'){
       const height=v[1]-w.H(o.x,o.z);
       shade.multiplyScalar(.62+.38*smoothstep(-.03,.19,height));
      }
      if(track)shade=trackColor(w).multiplyScalar(.94+.06*Math.sin(v[0]*13.1+v[2]*9.7));
-     else if(o&&w.type==='forest'&&(o.t==='cabin'||o.t==='tower')&&(kind==='timber'||kind==='timbervertical'))shade.lerp(new T.Color(o.t==='tower'?'#887354':'#997454'),.27);
+     else if(o&&w.type==='forest'&&(o.t==='cabin'||o.t==='tower')&&(kind==='timber'||kind==='timbervertical'))shade.lerp(new T.Color(o.t==='tower'?'#887354':'#997454'),lab?.08:.27);
      g.c.push(shade.r,shade.g,shade.b);
      // Join the brick courses around the round shell using an integral
      // number of repeats. Unwrap each triangle across the angle seam.
