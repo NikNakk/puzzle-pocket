@@ -208,6 +208,7 @@ function makeEngine(T){
    const a=chroma(f.c),distance=hex=>chroma(hex).reduce((sum,x,i)=>sum+(x-a[i])**2,0);
    return distance('#795d45')<=distance(o.c)?'bark':'leaves';
   }
+  if(f.kind==='joinery')return 'plain';
   if(w.town&&f.c==='#505967')return 'plain';
   if(o.t==='rock'||o.t==='crater')return 'rock';
   if(o.t==='pond')return 'water';
@@ -345,7 +346,7 @@ function makeEngine(T){
  function architecturalDetail(w){
   // New districts share the same silhouettes in both photographic views.
   const detailed=lab||(usePhoto&&w.districts);
-  const rows=[],TINT=new T.Color('#c9c3ae'),dark=new T.Color('#635b50');
+  const rows=[],plants=[],TINT=new T.Color('#c9c3ae'),dark=new T.Color('#635b50');
   for(let o of w.objects.filter(o=>['flat','gable','cabin','tower'].includes(o.t)&&!(o.t==='tower'&&w.lookout))){
    const y=w.H(o.x,o.z),co=Math.cos(o.ang),si=Math.sin(o.ang);
    const add=(u,v,k,sx,sy,sz,col,rot=0)=>{rows.push({id:o.id,x:o.x+u*co-v*si,y:y+k,z:o.z+u*si+v*co,sx,sy,sz,ang:-o.ang+rot,color:col})};
@@ -388,6 +389,30 @@ function makeEngine(T){
      add(0,v,.016-drop/2,half*2+.035,drop,.056,dark);
     }
     if(w.type==='urban'){
+     // Keep planters in the narrow strip between the wall and the kerb.
+     const garden=seeded(w.seed+'/garden/'+o.id);
+     const plant=(u,v,k,size,c)=>plants.push({id:o.id,x:o.x+u*co-v*si,y:k,z:o.z+u*si+v*co,size,c});
+     const clay=new T.Color(garden()<.5?'#8e4933':'#454644');
+     const flower=garden()<.5?'#d8b9ae':'#a44853';
+     if(o.a>.18&&garden()<.73)for(const sign of [-1,1]){
+      const u=-o.a*.85,v=sign*(o.b+.032);
+      add(u,v,.028,.044,.049,.044,clay);
+      add(u,v,.052,.052,.009,.052,clay);
+      add(u,v,.075,.006,.05,.006,dark);
+      for(let j=0;j<12;j++){
+       const t=j*2.4;
+       plant(u+.014*Math.sin(t),v+.012*Math.cos(t),.091+garden()*.04,.011+garden()*.01,garden()<.5?'#4c6537':'#365234');
+      }
+     }
+     if(o.b>.19&&garden()<.56)for(const sign of [-1,1])for(const m of [-1,1]){
+      const u=sign*(o.a+.023),v=m*o.b*.48;
+      add(u,v,.088,.036,.032,o.b*.51,clay);
+      for(let j=-4;j<=4;j++){
+       const z=v+j*o.b*.055;
+       plant(u,z,.11+garden()*.012,.014,garden()<.5?'#557437':'#3d5d32');
+       if(garden()<.68)plant(u+sign*.008,z,.12+garden()*.016,.007,flower);
+      }
+     }
      const style=seeded(w.seed+'/front/'+o.id),metal=new T.Color('#51565a');
      if(o.t==='gable'){
       const v=(style()-.5)*o.b;
@@ -400,7 +425,7 @@ function makeEngine(T){
        add(sign*o.a,0,o.h+.057,.021,.033,2*o.b,trim);
       }
      }
-     const canopy=!o.front&&style()<.55,cloth=new T.Color(style()<.5?'#335853':'#823e31');
+     const canopy=!o.front&&style()<.55&&o.t==='tower',cloth=new T.Color(style()<.5?'#335853':'#823e31');
      for(const sign of [-1,1]){
       add(o.a*.86,sign*(o.b+.009),o.h/2,.013,o.h,.014,metal);
       if(canopy){
@@ -432,6 +457,16 @@ function makeEngine(T){
     add(o.a*.28,o.b*.49,o.h+.12,.06,.19,.06,col.clone().multiplyScalar(.70));add(o.a*.28,o.b*.49,o.h+.217,.073,.018,.073,dark);
     }
    }
+  }
+  if(plants.length){
+   const geo=new T.IcosahedronGeometry(1,0),obj=new T.Object3D();
+   const mesh=new T.InstancedMesh(geo,new T.MeshStandardMaterial({roughness:1,envMapIntensity:.15}),plants.length);
+   geo.setAttribute('grInstanceId',new T.InstancedBufferAttribute(new Float32Array(plants.map(v=>v.id)),1));
+   plants.forEach((p,i)=>{
+    obj.position.set(p.x,p.y,p.z);obj.scale.setScalar(p.size);obj.rotation.y=i*2.4;obj.updateMatrix();
+    mesh.setMatrixAt(i,obj.matrix);mesh.setColorAt(i,new T.Color(p.c));
+   });
+   mesh.castShadow=mesh.receiveShadow=true;root.add(mesh);
   }
   if(!rows.length)return;
   const geo=new T.BoxGeometry(1,1,1),mat=new T.MeshStandardMaterial({roughness:.89,envMapIntensity:.14}),m=new T.InstancedMesh(geo,mat,rows.length),obj=new T.Object3D();
@@ -568,7 +603,82 @@ function makeEngine(T){
   }
   return faces;
  }
+ // The facade shares its parent's ID, transform and roofline. Keep the
+ // deepest projection inside the .0625 setback of a residential row.
+ function* streetFronts(w){
+  for(const o of w.objects){
+   if(!['gable','flat','tower'].includes(o.t))continue;
+   const {a,b,h,id}=o,co=Math.cos(o.ang),si=Math.sin(o.ang);
+   const r=seeded(w.seed+'/joinery/'+id),choose=list=>list[Math.floor(r()*list.length)];
+   const paint=choose(['#314c49','#743e37','#314055','#664e3e','#475644']);
+   const trim=choose(['#e4dccc','#c3c0b3','#f0e4cb']),slate='#42474a',glass='#485f70';
+   const house=!o.front&&o.t!=='tower',bay=house&&a>.195&&r()<.62;
+   const porch=house&&r()<.55,loft=o.t==='gable'&&r()<.73;
+   const mullions=r()<.49,door=Math.min(.23,h*.48);
+   for(const sign of [-1,1]){
+    const P=(u,y,d)=>[o.x+u*co-sign*(b+d)*si,y,o.z+u*si+sign*(b+d)*co];
+    const face=(c,...v)=>({id,c,v,kind:c===glass?'pane':'joinery'});
+    const rect=(c,u,y,width,height,d)=>face(c,P(u-width/2,y,d),P(u+width/2,y,d),P(u+width/2,y+height,d),P(u-width/2,y+height,d));
+    if(o.t==='gable'){
+     // Raking fascia boards follow the two pitches, including the overhang.
+     for(const s of [-1,1]){
+      const edge=s*(a+.035);
+      yield face(trim,P(edge,h-.013,.036),P(0,h+.187,.036),P(0,h+.202,.036),P(edge,h+.002,.036));
+     }
+     if(loft){
+      yield rect(trim,0,h+.035,.082,.086,.038);
+      yield rect(glass,0,h+.043,.066,.069,.039);
+      yield rect(trim,0,h+.043,.005,.069,.040);
+      yield rect(trim,0,h+.08,.066,.005,.040);
+     }
+    }
+    if(o.front==='shop'){
+     yield rect(paint,0,.286,1.85*a,.053,.015);
+     yield rect(trim,0,.331,1.9*a,.009,.016);
+     for(const s of [-1,1]){
+      yield rect(paint,s*a*.54,.017,.62*a,.034,.014);
+      yield rect(trim,s*a*.86,.016,.014,.27,.015);
+     }
+     continue;
+    }
+    yield rect(paint,0,.014,a*.29,door-.014,.015);
+    if(porch){
+     const span=a*.15+.034;
+     yield face(slate,P(-span,door+.053,.005),P(span,door+.053,.005),P(span,door+.021,.061),P(-span,door+.021,.061));
+     yield rect(trim,0,door+.011,span*2,.011,.061);
+     for(const s of [-1,1])yield rect(trim,s*(span-.008),.014,.009,door,.057);
+    }
+    for(const side of [-1,1]){
+     const u=side*a*.48;
+     if(bay){
+      const width=a*.258;
+      const section=[[-width,.002],[-width*.68,.058],[width*.68,.058],[width,.002]];
+      for(let j=1;j<section.length;j++){
+       const [x,d]=section[j-1],[z,e]=section[j];
+       const strip=(c,y,t)=>face(c,P(u+x,y,d),P(u+z,y,e),P(u+z,t,e),P(u+x,t,d));
+       yield strip(paint,.009,.094);
+       yield strip(trim,.094,.107);
+       yield strip(glass,.107,.233);
+       yield strip(trim,.233,.246);
+       yield face(slate,P(u+x,.246,d),P(u+z,.246,e),P(u+z,.277,0),P(u+x,.277,0));
+      }
+      for(const s of [-1,1])yield rect(trim,u+s*width*.68,.105,.009,.13,.059);
+      yield rect(trim,u,.18,width*1.4,.007,.059);
+      yield rect(trim,u,.031,width*1.15,.005,.059);
+     }
+     if(mullions){
+      const n=Math.max(1,Math.floor(h/.26));
+      for(let j=bay?1:0;j<n;j++){
+       const y=.11+j*(h-.12)/n;
+       for(const s of [-1,1])yield rect(trim,u+s*a*.105,y+.012,.004,Math.min(.13,h*.24)-.024,.016);
+      }
+     }
+    }
+   }
+  }
+ }
  function* visualFaces(w,ids){
+  if(w.type==='urban'&&usePhoto&&(lab||w.districts))yield* streetFronts(w);
   for(let f of w.faces){const o=ids.get(f.id);if(o?.t==='rock'&&f.kind==='rock')yield* rockFacets(w,f,o);else if(f.kind==='terrain')yield* terrainFacets(f);else yield f;}
  }
  // Individual overlapping tiles follow the actual gable planes, including the overhang.
@@ -1371,7 +1481,7 @@ function makeEngine(T){
  // Only the shading changes. Keep the original positions and object IDs.
  function uplandMaterial(kind,w){
   // Reuse the rock grain for limewash and the existing timber for boarding.
-  const m=mat(kind==='limewash'?'rock':kind).clone();
+  const m=mat(kind==='limewash'?'rock':kind==='render'?'fired':kind).clone();
   if(kind==='limewash'){
    m.normalMap=null;m.roughnessMap=null;m.bumpMap=null;m.roughness=.97;
    m.onBeforeCompile=shader=>{
@@ -1426,8 +1536,13 @@ function makeEngine(T){
    }
    return m;
   }
-  if(kind==='ashlar'||kind==='fired'){
+  if(kind==='ashlar'||kind==='fired'||kind==='render'){
+   const plaster=kind==='render';
    m.bumpScale=kind==='ashlar'?.0035:.0016;
+   if(plaster){
+    m.bumpMap=null;
+    m.customProgramCacheKey=()=> 'town-render';
+   }
    // Neutral fill for deep street shadows. Keep the brick relief.
    m.onBeforeCompile=shader=>{
     shader.vertexShader='attribute vec3 grCover;varying vec3 wallSize;varying vec3 facade;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n facade=position;wallSize=grCover;');
@@ -1447,6 +1562,11 @@ function makeEngine(T){
       diffuseColor.rgb*=.58+.42*smoothstep(0.,.065,abs(p.y-top));
      }
      totalEmissiveRadiance+=diffuseColor.rgb*.065;`);
+    if(plaster)shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+     vec2 stoneUV=vec2(facade.x+facade.z,facade.y);
+     float grit=hillNoise(stoneUV*192.);
+     diffuseColor.rgb*=vec3(.73+.16*grit+.08*hillNoise(stoneUV*7.));`);
+
    };
    return m;
   }
@@ -1503,6 +1623,9 @@ function makeEngine(T){
    if(o.t==='windmill'&&r<.55)finishes.set(o.id,'limewash');
    if(o.t==='tower'&&r<.34)finishes.set(o.id,'limewash');
   }
+  if(townLight)for(const o of w.objects){
+   if(['gable','flat'].includes(o.t)&&seeded(w.seed+'/render/'+o.id)()<.37)finishes.set(o.id,'render');
+  }
   for(const f of visualFaces(w,ids)){
    const o=ids.get(f.id),col=new T.Color(f.c).multiplyScalar(f.detailShade||1);if(f.kind==='terrain'){col.lerp(new T.Color(w.ground),.72);}
    for(let j=1;j<f.v.length-1;j++){
@@ -1531,11 +1654,11 @@ function makeEngine(T){
      f.v.every(p=>[1.04,.88,.70].some(r=>Math.abs(Math.hypot(p[0]-o.x,p[2]-o.z)-o.a*r)<.00001));
     const finish=source==='brick'&&(o?.t!=='windmill'||mill)&&finishes.get(f.id);
     // Suppress the original narrow masonry bands on boarded/plastered walls.
-    if(finish&&o.t!=='windmill'&&f.v.length===4&&
+    if(finish&&finish!=='render'&&o.t!=='windmill'&&f.v.length===4&&
      Math.abs(Math.abs(f.v[2][1]-f.v[0][1])-.004)<1e-6)continue;
     const door=lab&&o?.t==='windmill'&&!w.classic&&f.c==='#51483c';
     const sail=lab&&o?.t==='windmill'&&!w.classic&&f.c==='#eee4cb';
-    const wall=lab&&w.type==='urban'&&o&&source==='brick'&&(o.t==='church'?'ashlar':'fired');
+    const wall=lab&&w.type==='urban'&&o&&source==='brick'&&(o.t==='church'?'ashlar':finish||'fired');
     // The procedural courses already supply the joints on these walls.
     if(wall&&f.v.length===4&&Math.abs(Math.max(...f.v.map(p=>p[1]))-Math.min(...f.v.map(p=>p[1]))-.004)<1e-6)continue;
     const kind=wall||(door?'millDoor':sail?'sail':lab&&f.kind==='stream'?'channel':finish||source),land=f.kind==='terrain'||f.kind==='grass',track=f.kind==='track'||f.kind==='road',key=kind+(o?'|object':land?'|land':track?'|track':'|ground');
@@ -1606,8 +1729,8 @@ function makeEngine(T){
     keys.forEach((key,j)=>new T.Vector3().fromArray(g.n,j*3).lerp(sums.get(key),.74).normalize().toArray(g.n,j*3));
    }
    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.p,3));geo.setAttribute('normal',new T.Float32BufferAttribute(g.n,3));geo.setAttribute('color',new T.Float32BufferAttribute(g.c,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('grId',new T.Float32BufferAttribute(g.ids,1));geo.computeBoundingSphere();
-   if(g.land||g.kind==='fired'||g.kind==='ashlar')geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
-   const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber','fired','ashlar'].includes(g.kind);
+   if(g.land||g.kind==='fired'||g.kind==='ashlar'||g.kind==='render')geo.setAttribute('grCover',new T.Float32BufferAttribute(g.cover,3));
+   const weathered=lab&&g.object&&['rock','brick','glass','roof','limewash','timber','fired','ashlar','render'].includes(g.kind);
    const surface=['channel','sail','millDoor'].includes(g.kind);
    const paving=townLight&&g.kind==='paving';
    const material=paving?flagstones(w):g.kind==='millDoor'?millDoorMaterial():g.kind==='channel'?streamMaterial(w):g.kind==='sail'?sailMaterial():g.land?terrainMaterial(g.kind,w):g.track?trackMaterial(g.kind,w):weathered?uplandMaterial(g.kind,w):mat(g.kind);
