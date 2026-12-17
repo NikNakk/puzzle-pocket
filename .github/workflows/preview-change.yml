@@ -1,0 +1,13 @@
+name: Preview change
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed, edited]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Request a refresh of open previews"

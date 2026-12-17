@@ -2,10 +2,14 @@ name: Deploy Puzzle Pocket to Pages
 on:
   push:
     branches: [main]
-  # Only the default branch supplies executable deployment code.
-  pull_request_target:
-    types: [opened, reopened, synchronize, closed, edited]
+  # A notification only. Never use the triggering run's artifacts or checkout.
+  workflow_run:
+    workflows: [Preview change]
+    types: [completed]
   workflow_dispatch:
+  # Conflicted PRs cannot emit pull_request notifications.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
 
 permissions:
   actions: read
@@ -14,14 +18,42 @@ permissions:
   pages: write
   id-token: write
 
-# Finish a deployment already in progress; supersede older pending runs.
-concurrency:
-  group: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository && github.run_id || 'pages' }}
-  cancel-in-progress: false
-
 jobs:
+  reconcile:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/build-previews.py --check
+
   deploy:
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: reconcile
+    if: >-
+      !cancelled() && (
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && needs.reconcile.outputs.changed == 'true') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.id == github.event.repository.id &&
+       github.event.workflow_run.conclusion == 'success'))
+    # Only eligible deployments enter the queue. Each rebuild lists all open PRs.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
